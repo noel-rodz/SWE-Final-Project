@@ -1,3 +1,131 @@
+from django.contrib.auth.models import User
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
+from django.urls import reverse
 
-# Create your tests here.
+from MPLsite.models import Playlist, Rating
+from MPLsite.test_utils import TempMediaMixin, make_image
+
+from .models import Profile
+
+
+class SignUpTests(TestCase):
+    def test_signup_creates_user_profile_and_logs_in(self):
+        response = self.client.post(reverse("signup"), {
+            "username": "iris",
+            "email": "iris@example.com",
+            "password1": "Sup3r-secret-pw",
+            "password2": "Sup3r-secret-pw",
+        })
+        self.assertRedirects(response, reverse("home"))
+        user = User.objects.get(username="iris")
+        self.assertEqual(user.email, "iris@example.com")
+        self.assertTrue(Profile.objects.filter(user=user).exists())
+        self.assertEqual(int(self.client.session["_auth_user_id"]), user.pk)
+
+    def test_signup_requires_email_and_matching_passwords(self):
+        response = self.client.post(reverse("signup"), {
+            "username": "iris", "email": "",
+            "password1": "Sup3r-secret-pw", "password2": "different-pw",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(User.objects.filter(username="iris").exists())
+
+
+class LoginLogoutTests(TestCase):
+    def setUp(self):
+        User.objects.create_user("noel", password="pass-12345!")
+
+    def test_login_and_logout(self):
+        response = self.client.post(reverse("login"), {"username": "noel", "password": "pass-12345!"})
+        self.assertRedirects(response, reverse("home"))
+        response = self.client.post(reverse("logout"))
+        self.assertRedirects(response, reverse("home"))
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+
+class ProfileTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("iris", email="iris@example.com", password="pass-12345!")
+        self.other = User.objects.create_user("noel", password="pass-12345!")
+
+    def test_profile_requires_login_and_returns_after(self):
+        response = self.client.get(reverse("profile"))
+        self.assertRedirects(response, f"{reverse('login')}?next={reverse('profile')}")
+
+    def test_short_profile_url(self):
+        self.client.login(username="iris", password="pass-12345!")
+        response = self.client.get("/profile/", follow=True)
+        self.assertEqual(response.redirect_chain[-1][0], reverse("profile"))
+        self.assertContains(response, "@iris")
+
+    def test_artist_photo_shown_when_file_exists(self):
+        playlist = Playlist.objects.create(owner=self.user, title="Folk")
+        playlist.songs.create(title="Cherry Wine", artist="Hozier")
+        self.client.login(username="iris", password="pass-12345!")
+        response = self.client.get(reverse("profile"))
+        self.assertContains(response, "img/artists/hozier.webp")
+
+    def test_edit_profile(self):
+        self.client.login(username="iris", password="pass-12345!")
+        response = self.client.post(reverse("profile_edit"), {
+            "username": "iris",
+            "email": "new@example.com",
+            "display_name": "Iris",
+            "bio": "Music lover",
+            "now_playing_title": "Can't Catch Me Now",
+            "now_playing_artist": "Olivia Rodrigo",
+        })
+        self.assertRedirects(response, reverse("profile"))
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "new@example.com")
+        self.assertEqual(self.user.profile.now_playing_title, "Can't Catch Me Now")
+
+    def test_public_profile_shows_liked_and_hides_private(self):
+        liked = Playlist.objects.create(owner=self.other, title="Musicals")
+        Rating.objects.create(playlist=liked, user=self.user, stars=5)
+        Playlist.objects.create(owner=self.user, title="Hidden One", is_public=False)
+
+        response = self.client.get(reverse("user_profile", args=["iris"]))
+        self.assertContains(response, "Musicals")
+        self.assertNotContains(response, "Hidden One")
+
+
+class ProfileImageTests(TempMediaMixin, TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("iris", email="iris@example.com", password="pass-12345!")
+        self.client.login(username="iris", password="pass-12345!")
+
+    def post_edit(self, **files):
+        data = {"username": "iris", "email": "iris@example.com", "display_name": "Iris"}
+        data.update(files)
+        return self.client.post(reverse("profile_edit"), data)
+
+    def test_upload_avatar_and_banner(self):
+        response = self.post_edit(avatar=make_image("me.png"), banner=make_image("wide.png", (60, 20)))
+        self.assertRedirects(response, reverse("profile"))
+        profile = Profile.objects.get(user=self.user)
+        self.assertTrue(profile.avatar.name.startswith("avatars/"))
+        self.assertTrue(profile.banner.name.startswith("banners/"))
+
+        page = self.client.get(reverse("profile"))
+        self.assertContains(page, profile.avatar.url)
+        self.assertContains(page, profile.banner.url)
+        self.assertContains(page, "has-image")  # dark overlay class
+
+    def test_remove_banner_deletes_file(self):
+        self.post_edit(banner=make_image())
+        profile = Profile.objects.get(user=self.user)
+        storage, name = profile.banner.storage, profile.banner.name
+        self.post_edit(**{"banner-clear": "on"})
+        profile.refresh_from_db()
+        self.assertFalse(profile.banner)
+        self.assertFalse(storage.exists(name))
+
+    def test_bad_file_keeps_old_photo(self):
+        self.post_edit(avatar=make_image())
+        old_name = Profile.objects.get(user=self.user).avatar.name
+        bad = SimpleUploadedFile("x.png", b"nope", content_type="image/png")
+        response = self.post_edit(avatar=bad)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Profile.objects.get(user=self.user).avatar.name, old_name)

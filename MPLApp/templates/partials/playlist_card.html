@@ -1,0 +1,15 @@
+{% load static music_extras %}
+<article class="playlist-card">
+  <a class="cover g-{{ p.genre }}" href="{{ p.get_absolute_url }}" aria-hidden="true" tabindex="-1">
+    {% if p.cover_url %}<img src="{{ p.cover_url }}" alt="" loading="lazy">{% endif %}
+    <span>{{ p.get_genre_display }}</span>
+  </a>
+  <div class="body">
+    <a class="title" href="{{ p.get_absolute_url }}">{{ p.title }}</a>
+    <div class="meta">by <a href="{% url 'user_profile' p.owner.username %}">{{ p.owner.username }}</a> · {{ p.song_count }} song{{ p.song_count|pluralize }}</div>
+    <div class="meta">
+      {% if p.avg_rating %}{{ p.avg_rating|stars }} {{ p.avg_rating|floatformat:1 }}{% else %}<span class="muted">No ratings yet</span>{% endif %}
+    </div>
+    <a class="btn btn-sm" href="{{ p.get_absolute_url }}">View Playlist</a>
+  </div>
+</article>

@@ -1,0 +1,25 @@
+{% comment %}
+  Photo picker with a live preview.
+  {% include "partials/image_field.html" with field=form.avatar current=profile.avatar shape="round" %}
+  shape: "round" (profile picture), "wide" (banner) or "square" (cover).
+  "Remove" uses Django's ClearableFileInput clear checkbox (<name>-clear).
+{% endcomment %}
+<div class="field image-field" data-image-field>
+  <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+  <div class="image-picker">
+    <div class="image-preview {{ shape }}" data-preview>
+      {% if current %}<img src="{{ current.url }}" alt="">{% else %}<span class="placeholder">No photo yet</span>{% endif %}
+    </div>
+    <div class="image-actions">
+      <label class="btn btn-sm" for="{{ field.id_for_label }}">Choose photo</label>
+      <input type="file" name="{{ field.html_name }}" id="{{ field.id_for_label }}" accept="image/*" class="visually-hidden" data-file>
+      {% if current %}
+        <label class="remove">
+          <input type="checkbox" name="{{ field.html_name }}-clear" data-clear> Remove photo
+        </label>
+      {% endif %}
+      <span class="help" data-filename>{{ field.help_text|default:"JPG, PNG, WEBP or GIF, up to 5 MB." }}</span>
+    </div>
+  </div>
+  {{ field.errors }}
+</div>

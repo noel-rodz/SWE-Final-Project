@@ -1,0 +1,37 @@
+{% comment %}
+  "+ Add" menu for one song in the search results.
+  Lists the user's playlists; the ones that already have this song show a ✓.
+  Works as plain forms; the script in home.html adds the song without reloading.
+{% endcomment %}
+{% if user.is_authenticated %}
+  <details class="add-menu" data-song-key="{{ song.title|lower }}|{{ song.artist|lower }}">
+    <summary class="btn btn-sm btn-ghost" aria-label="Add {{ song.title }} to a playlist">+ Add</summary>
+    <div class="add-menu-panel" role="menu">
+      <p class="add-menu-title">Add to playlist</p>
+      {% for option in song.add_options %}
+        {% if option.has_song %}
+          <div class="add-option added" data-playlist="{{ option.playlist.pk }}" title="Already in this playlist">
+            <span class="check" aria-hidden="true">✓</span>
+            <span class="name">{{ option.playlist.title }}</span>
+            <span class="sr-only">(already added)</span>
+          </div>
+        {% else %}
+          <form method="post" action="{% url 'song_add_to_playlist' song.pk %}" class="add-option-form" data-playlist="{{ option.playlist.pk }}">
+            {% csrf_token %}
+            <input type="hidden" name="playlist" value="{{ option.playlist.pk }}">
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button type="submit" class="add-option" role="menuitem">
+              <span class="check" aria-hidden="true">+</span>
+              <span class="name">{{ option.playlist.title }}</span>
+            </button>
+          </form>
+        {% endif %}
+      {% empty %}
+        <p class="muted small add-menu-empty">You don't have any playlists yet.</p>
+      {% endfor %}
+      <a class="add-menu-new" href="{% url 'playlist_create' %}">+ New playlist</a>
+    </div>
+  </details>
+{% else %}
+  <a class="btn btn-sm btn-ghost" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">+ Add</a>
+{% endif %}

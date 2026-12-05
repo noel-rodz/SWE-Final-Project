@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% load static music_extras %}
+
+{% block title %}My Playlists - MPLApp{% endblock %}
+
+{% block content %}
+<div class="section-head">
+  <div>
+    <h1>My Playlists</h1>
+    <p class="muted">Everything you've created, public and private.</p>
+  </div>
+  <a class="btn" href="{% url 'playlist_create' %}">+ Create Playlist</a>
+</div>
+
+{% if playlists %}
+  <div class="list">
+    {% for p in playlists %}
+      <div class="list-row">
+        <div class="thumb g-{{ p.genre }}" aria-hidden="true">
+          {% if p.cover_url %}<img src="{{ p.cover_url }}" alt="" loading="lazy">{% else %}{{ p.genre|genre_glyph }}{% endif %}
+        </div>
+        <div>
+          <a class="title" href="{{ p.get_absolute_url }}">{{ p.title }}</a>
+          {% if not p.is_public %}<span class="badge">Private</span>{% endif %}
+          <div class="muted small">
+            {{ p.get_genre_display }} · {{ p.song_count }} song{{ p.song_count|pluralize }} ·
+            {% if p.avg_rating %}{{ p.avg_rating|stars }} {{ p.avg_rating|floatformat:1 }}{% else %}No ratings yet{% endif %}
+          </div>
+        </div>
+        <div class="btn-row">
+          <a class="btn btn-sm" href="{{ p.get_absolute_url }}">View</a>
+          <a class="btn btn-sm btn-ghost" href="{% url 'playlist_edit' p.pk %}">Edit</a>
+          <a class="btn btn-sm btn-danger" href="{% url 'playlist_delete' p.pk %}">Delete</a>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="empty">
+    You don't have any playlists yet.<br><br>
+    <a class="btn" href="{% url 'playlist_create' %}">Create your first playlist</a>
+  </div>
+{% endif %}
+{% endblock %}

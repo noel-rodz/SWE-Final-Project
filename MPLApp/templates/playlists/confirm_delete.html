@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}Delete {{ kind }} - MPLApp{% endblock %}
+
+{% block content %}
+<div class="form-narrow">
+  <div class="panel">
+    <h2>Delete {{ kind }}?</h2>
+    <p style="text-align:center">
+      Are you sure you want to delete <strong>{{ object_name }}</strong>?
+      {% if kind == "playlist" %}All of its songs and ratings will be removed too.{% endif %}
+      This can't be undone.
+    </p>
+    <form method="post" class="btn-row" style="justify-content:center">
+      {% csrf_token %}
+      <button class="btn btn-danger" type="submit">Yes, delete</button>
+      <a class="btn btn-ghost" href="{{ cancel_url }}">Cancel</a>
+    </form>
+  </div>
+</div>
+{% endblock %}

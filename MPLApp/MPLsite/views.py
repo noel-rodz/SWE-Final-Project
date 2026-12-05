@@ -1,9 +1,392 @@
-from django.shortcuts import render
-from .models import Playlist
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.db import transaction
+from django.db.models import Avg, Count, F, Q
+import json
+from urllib.parse import urlencode
+
+from django.http import Http404, HttpResponseBadRequest, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.templatetags.static import static
+from django.urls import reverse
+from django.views.decorators.http import require_POST
+
+from .forms import PlaylistForm, SongForm
+from .models import Playlist, Rating, Song
+from .uploads import delete_file, delete_replaced_files
 
 # views
 
-def home(request):
-    playlists = Playlist.objects.filter(is_public=True).order_by("-created_at")[:10]
-    return render(request, "home.html", {"playlists": playlists})
 
+def _genre_image_urls():
+    """{genre: static URL} for the cover preview on the playlist form."""
+    return {genre: static(path) for genre, path in Playlist.GENRE_IMAGES.items()}
+
+
+def _with_stats(queryset):
+    """Annotate playlists with their average rating and song count."""
+    return queryset.select_related("owner").annotate(
+        avg_rating=Avg("ratings__stars"),
+        song_count=Count("songs", distinct=True),
+    )
+
+
+def home(request):
+    """Home / Browse page: public playlists, searchable by title and filterable by genre."""
+    query = request.GET.get("q", "").strip()
+    genre = request.GET.get("genre", "").strip()
+
+    playlists = Playlist.objects.filter(is_public=True)
+    if query:
+        playlists = playlists.filter(
+            Q(title__icontains=query)
+            | Q(description__icontains=query)
+            | Q(songs__title__icontains=query)
+            | Q(songs__artist__icontains=query)
+        ).distinct()
+    # Old ?genre= links now go to the genre's own page.
+    if genre in dict(Playlist.GENRE_CHOICES):
+        url = reverse("genre_playlists", args=[genre])
+        return redirect(f"{url}?{urlencode({'q': query})}" if query else url)
+
+    genres = [g for g in Playlist.GENRE_CHOICES if g[0] != "other"]
+    artist_groups = _search_songs_by_artist(query) if query else []
+    if artist_groups and request.user.is_authenticated:
+        _attach_add_options(artist_groups, request.user)
+
+    return render(request, "home.html", {
+        "playlists": _with_stats(playlists).order_by("-created_at"),
+        "query": query,
+        "genres": genres,
+        "searching": bool(query),
+        "artist_groups": artist_groups,
+    })
+
+
+def _song_key(title, artist):
+    """Two songs count as "the same song" when title and artist match (ignoring case/spaces)."""
+    return (title.strip().lower(), artist.strip().lower())
+
+
+def _attach_add_options(artist_groups, user):
+    """Give every song result `add_options`: the user's playlists, each marked with
+    `has_song` when that playlist already contains the song (shown with a ✓)."""
+    my_playlists = list(Playlist.objects.filter(owner=user).order_by("title"))
+    in_playlists = {}  # song key -> ids of my playlists that contain it
+    for title, artist, playlist_id in Song.objects.filter(playlist__owner=user).values_list(
+        "title", "artist", "playlist_id"
+    ):
+        in_playlists.setdefault(_song_key(title, artist), set()).add(playlist_id)
+
+    for group in artist_groups:
+        for song in group["songs"]:
+            have = in_playlists.get(_song_key(song.title, song.artist), set())
+            song.add_options = [
+                {"playlist": p, "has_song": p.id in have} for p in my_playlists
+            ]
+
+
+SONG_RESULTS_LIMIT = 60
+
+
+def _search_songs_by_artist(query):
+    """Songs in public playlists whose title or artist matches, grouped by artist.
+
+    Returns [{"artist": "Hozier", "songs": [Song, ...]}, ...]. Artists whose name
+    matches the search come first, then the rest alphabetically.
+    """
+    songs = (
+        Song.objects.filter(playlist__is_public=True)
+        .filter(Q(title__icontains=query) | Q(artist__icontains=query))
+        .select_related("playlist", "playlist__owner")
+        .order_by("artist", "title")[:SONG_RESULTS_LIMIT]
+    )
+    groups = {}
+    for song in songs:
+        key = song.artist.strip().lower()
+        group = groups.setdefault(key, {"artist": song.artist.strip(), "songs": []})
+        group["songs"].append(song)
+
+    q = query.lower()
+    return sorted(
+        groups.values(),
+        key=lambda g: (q not in g["artist"].lower(), g["artist"].lower()),
+    )
+
+
+GENRE_SORTS = {
+    "top": ("Top rated", [F("avg_rating").desc(nulls_last=True), "-created_at"]),
+    "new": ("Newest", ["-created_at"]),
+    "songs": ("Most songs", ["-song_count", "-created_at"]),
+}
+
+
+def genre_playlists(request, genre):
+    """All public playlists in one genre, shown as boxes with cover, title and rating."""
+    labels = dict(Playlist.GENRE_CHOICES)
+    if genre not in labels:
+        raise Http404("Unknown genre")
+
+    query = request.GET.get("q", "").strip()
+    sort = request.GET.get("sort", "top")
+    if sort not in GENRE_SORTS:
+        sort = "top"
+
+    playlists = Playlist.objects.filter(is_public=True, genre=genre)
+    if query:
+        playlists = playlists.filter(
+            Q(title__icontains=query)
+            | Q(description__icontains=query)
+            | Q(songs__title__icontains=query)
+            | Q(songs__artist__icontains=query)
+        ).distinct()
+    playlists = _with_stats(playlists).order_by(*GENRE_SORTS[sort][1])
+
+    return render(request, "playlists/genre.html", {
+        "genre": genre,
+        "genre_label": labels[genre],
+        "genre_image": Playlist.GENRE_IMAGES.get(genre),
+        "genres": Playlist.GENRE_CHOICES,
+        "playlists": playlists,
+        "query": query,
+        "sort": sort,
+        "sorts": [(key, label) for key, (label, _) in GENRE_SORTS.items()],
+    })
+
+
+def _render_detail(request, playlist):
+    user_rating = None
+    if request.user.is_authenticated:
+        user_rating = Rating.objects.filter(playlist=playlist, user=request.user).first()
+    is_owner = request.user == playlist.owner
+    return render(request, "playlists/playlist_detail.html", {
+        "playlist": playlist,
+        "songs": playlist.songs.all(),
+        "is_owner": is_owner,
+        "average": playlist.average_rating(),
+        "rating_count": playlist.ratings.count(),
+        "user_rating": user_rating.stars if user_rating else 0,
+        "can_rate": request.user.is_authenticated and not is_owner,
+        "share_link": request.build_absolute_uri(playlist.get_share_url()),
+        "star_range": range(1, 6),
+    })
+
+
+def playlist_detail(request, pk):
+    playlist = get_object_or_404(Playlist.objects.select_related("owner"), pk=pk)
+    if not playlist.can_view(request.user):
+        raise Http404("Playlist not found")
+    return _render_detail(request, playlist)
+
+
+def playlist_share(request, share_id):
+    """Shareable link: works for private playlists too, since the id is unguessable."""
+    playlist = get_object_or_404(Playlist.objects.select_related("owner"), share_id=share_id)
+    return _render_detail(request, playlist)
+
+
+@login_required
+def my_playlists(request):
+    playlists = _with_stats(Playlist.objects.filter(owner=request.user)).order_by("-created_at")
+    return render(request, "playlists/my_playlists.html", {"playlists": playlists})
+
+
+@login_required
+def playlist_create(request):
+    if request.method == "POST":
+        form = PlaylistForm(request.POST, request.FILES)
+        if form.is_valid():
+            playlist = form.save(commit=False)
+            playlist.owner = request.user
+            playlist.save()
+            messages.success(request, "Playlist created. Now add some songs!")
+            return redirect(playlist)
+    else:
+        form = PlaylistForm()
+    return render(request, "playlists/playlist_form.html", {
+        "form": form, "editing": False, "genre_images": _genre_image_urls(),
+    })
+
+
+@login_required
+def playlist_edit(request, pk):
+    playlist = get_object_or_404(Playlist, pk=pk, owner=request.user)
+    if request.method == "POST":
+        old = Playlist.objects.get(pk=pk)  # remembers the old cover file
+        form = PlaylistForm(request.POST, request.FILES, instance=playlist)
+        if form.is_valid():
+            saved = form.save()
+            delete_replaced_files(old, saved, ["cover_upload"])
+            messages.success(request, "Playlist updated.")
+            return redirect(playlist)
+    else:
+        form = PlaylistForm(instance=playlist)
+    return render(request, "playlists/playlist_form.html", {
+        "form": form, "editing": True, "playlist": playlist,
+        "genre_images": _genre_image_urls(),
+        # Read from the database so a rejected upload doesn't show as the current cover.
+        "current_cover": Playlist.objects.get(pk=pk).cover_upload,
+    })
+
+
+@login_required
+def playlist_delete(request, pk):
+    playlist = get_object_or_404(Playlist, pk=pk, owner=request.user)
+    if request.method == "POST":
+        delete_file(playlist.cover_upload)
+        playlist.delete()
+        messages.success(request, f'Deleted "{playlist.title}".')
+        return redirect("my_playlists")
+    return render(request, "playlists/confirm_delete.html", {
+        "object_name": playlist.title,
+        "kind": "playlist",
+        "cancel_url": playlist.get_absolute_url(),
+    })
+
+
+@login_required
+def song_add(request, pk):
+    playlist = get_object_or_404(Playlist, pk=pk, owner=request.user)
+    if request.method == "POST":
+        form = SongForm(request.POST)
+        if form.is_valid():
+            song = form.save(commit=False)
+            song.playlist = playlist
+            song.save()
+            messages.success(request, f'Added "{song.title}".')
+            return redirect(playlist)
+    else:
+        form = SongForm()
+    return render(request, "playlists/song_form.html", {
+        "form": form, "playlist": playlist, "editing": False,
+    })
+
+
+@login_required
+def song_edit(request, song_id):
+    song = get_object_or_404(Song, pk=song_id, playlist__owner=request.user)
+    if request.method == "POST":
+        form = SongForm(request.POST, instance=song)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Song updated.")
+            return redirect(song.playlist)
+    else:
+        form = SongForm(instance=song)
+    return render(request, "playlists/song_form.html", {
+        "form": form, "playlist": song.playlist, "editing": True,
+    })
+
+
+@login_required
+def song_delete(request, song_id):
+    song = get_object_or_404(Song, pk=song_id, playlist__owner=request.user)
+    playlist = song.playlist
+    if request.method == "POST":
+        song.delete()
+        messages.success(request, f'Removed "{song.title}".')
+        return redirect(playlist)
+    return render(request, "playlists/confirm_delete.html", {
+        "object_name": str(song),
+        "kind": "song",
+        "cancel_url": playlist.get_absolute_url(),
+    })
+
+
+@login_required
+@require_POST
+def song_add_to_playlist(request, song_id):
+    """Copy a song (title, artist, link) from search results into one of my playlists."""
+    source = get_object_or_404(Song.objects.select_related("playlist"), pk=song_id)
+    if not source.playlist.can_view(request.user):
+        raise Http404("Song not found")
+    target = get_object_or_404(Playlist, pk=request.POST.get("playlist") or 0, owner=request.user)
+
+    wants_json = "application/json" in request.headers.get("Accept", "")
+    # Same rule as the ✓ in the menu: title + artist, ignoring case and extra spaces.
+    key = _song_key(source.title, source.artist)
+    already = any(
+        _song_key(title, artist) == key
+        for title, artist in target.songs.values_list("title", "artist")
+    )
+    if already:
+        text = f'"{source.title}" is already in {target.title}.'
+    else:
+        Song.objects.create(
+            playlist=target, title=source.title, artist=source.artist, url=source.url
+        )
+        text = f'Added "{source.title}" to {target.title}.'
+
+    if wants_json:
+        return JsonResponse({"ok": True, "added": not already, "message": text})
+    (messages.info if already else messages.success)(request, text)
+    back = request.POST.get("next", "")
+    return redirect(back if back.startswith("/") and not back.startswith("//") else "home")
+
+
+@login_required
+@require_POST
+def song_move(request, song_id, direction):
+    """Move a song one spot up or down (works without JavaScript)."""
+    if direction not in ("up", "down"):
+        raise Http404("Unknown direction")
+    song = get_object_or_404(Song, pk=song_id, playlist__owner=request.user)
+    songs = list(song.playlist.songs.all())
+    i = songs.index(song)
+    j = i - 1 if direction == "up" else i + 1
+    if 0 <= j < len(songs):
+        songs[i], songs[j] = songs[j], songs[i]
+        _save_order(songs)
+    return redirect(f"{song.playlist.get_absolute_url()}#songs")
+
+
+@login_required
+@require_POST
+def songs_reorder(request, pk):
+    """Save a new song order sent by drag-and-drop: {"order": [song ids...]}."""
+    playlist = get_object_or_404(Playlist, pk=pk, owner=request.user)
+    try:
+        order = [int(x) for x in json.loads(request.body)["order"]]
+    except (ValueError, KeyError, TypeError):
+        return HttpResponseBadRequest("Invalid order.")
+
+    songs = {song.id: song for song in playlist.songs.all()}
+    if sorted(order) != sorted(songs):
+        return HttpResponseBadRequest("The order must list every song in this playlist exactly once.")
+    _save_order([songs[song_id] for song_id in order])
+    return JsonResponse({"ok": True})
+
+
+def _save_order(songs):
+    with transaction.atomic():
+        for index, song in enumerate(songs):
+            if song.position != index:
+                song.position = index
+                song.save(update_fields=["position"])
+
+
+@login_required
+@require_POST
+def rate_playlist(request, pk):
+    playlist = get_object_or_404(Playlist, pk=pk)
+    if not playlist.can_view(request.user) and request.POST.get("share_id") != str(playlist.share_id):
+        raise Http404("Playlist not found")
+
+    back = request.POST.get("next") or playlist.get_absolute_url()
+    if not back.startswith("/"):
+        back = playlist.get_absolute_url()
+
+    if playlist.owner == request.user:
+        messages.error(request, "You can't rate your own playlist.")
+        return redirect(back)
+
+    raw = request.POST.get("stars", "")
+    if not raw.isdigit() or not 1 <= int(raw) <= 5:
+        messages.error(request, "Pick a rating from 1 to 5 stars.")
+        return redirect(back)
+
+    Rating.objects.update_or_create(
+        playlist=playlist, user=request.user, defaults={"stars": int(raw)}
+    )
+    messages.success(request, f"You rated this playlist {raw} star{'s' if raw != '1' else ''}.")
+    return redirect(back)

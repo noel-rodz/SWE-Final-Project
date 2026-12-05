@@ -1,23 +1,29 @@
-<!DOCTYPE html>
-<html>
-<head>
-  <title>Sign up - MPL</title>
-</head>
-<body>
-  <nav>
-    <a href="{% url 'home' %}">Home</a>
-    <a href="{% url 'login' %}">Log in</a>
-    <a href="{% url 'signup' %}">Sign up</a>
-  </nav>
-  <hr>
+{% extends "base.html" %}
+{% load static %}
 
-  <h1>Sign up</h1>
-  <form method="post">
-    {% csrf_token %}
-    {{ form.as_p }}
-    <button type="submit">Create account</button>
-  </form>
+{% block title %}Sign Up - MPLApp{% endblock %}
 
-  <p>Already have an account? <a href="{% url 'login' %}">Log in</a></p>
-</body>
-</html>
+{% block content %}
+<div class="auth">
+  <div class="auth-side">
+    <h1>Get distracted!</h1>
+    <p>Zone out and share with friends while listening to music on our app</p>
+    <div class="auth-art">
+      <img src="{% static 'img/signup.webp' %}" alt="Two cats wearing headphones at sunset">
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Sign Up</h2>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+      {% for field in form %}
+        {% include "partials/field.html" with field=field %}
+      {% endfor %}
+      <button class="btn btn-block" type="submit">Create account</button>
+    </form>
+    <p class="alt">Already have an account? <a href="{% url 'login' %}">Log in</a></p>
+  </div>
+</div>
+{% endblock %}

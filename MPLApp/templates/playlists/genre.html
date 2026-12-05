@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% load static music_extras %}
+
+{% block title %}{{ genre_label }} playlists - MPLApp{% endblock %}
+
+{% block content %}
+<section class="genre-banner g-{{ genre }}">
+  {% if genre_image %}<img src="{% static genre_image %}" alt="">{% endif %}
+  <div class="genre-banner-text">
+    <a class="back" href="{% url 'home' %}">← All genres</a>
+    <h1>{{ genre_label }}</h1>
+    <p>{{ playlists|length }} playlist{{ playlists|length|pluralize }}</p>
+  </div>
+</section>
+
+<nav class="genre-switch" aria-label="Other genres">
+  {% for value, label in genres %}
+    <a class="chip-link{% if value == genre %} active{% endif %}" href="{% url 'genre_playlists' value %}"
+       {% if value == genre %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+
+<div class="genre-toolbar">
+  <form class="search search-sm" method="get" role="search">
+    <input type="search" name="q" value="{{ query }}" placeholder="Search {{ genre_label }} playlists" aria-label="Search {{ genre_label }} playlists">
+    {% if sort != "top" %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
+    <button class="btn btn-sm" type="submit">Search</button>
+  </form>
+  <div class="sort-tabs" aria-label="Sort playlists">
+    {% for key, label in sorts %}
+      <a href="?sort={{ key }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}"
+         class="{% if key == sort %}active{% endif %}" {% if key == sort %}aria-current="true"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </div>
+</div>
+
+{% if playlists %}
+  <div class="box-grid">
+    {% for p in playlists %}
+      <a class="pl-box" href="{{ p.get_absolute_url }}">
+        <div class="pl-box-art g-{{ p.genre }}">
+          {% if p.cover_url %}<img src="{{ p.cover_url }}" alt="" loading="lazy">{% endif %}
+          <span class="pl-box-rating">
+            {% if p.avg_rating %}★ {{ p.avg_rating|floatformat:1 }}{% else %}New{% endif %}
+          </span>
+          <span class="pl-box-count">{{ p.song_count }} song{{ p.song_count|pluralize }}</span>
+        </div>
+        <div class="pl-box-title">{{ p.title }}</div>
+        <div class="pl-box-meta">
+          {% if p.avg_rating %}{{ p.avg_rating|stars }}{% else %}<span>No ratings yet</span>{% endif %}
+          <span>· by {{ p.owner.username }}</span>
+        </div>
+      </a>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="empty">
+    {% if query %}
+      No {{ genre_label }} playlists match "{{ query }}". <a href="{% url 'genre_playlists' genre %}">Show all</a>
+    {% else %}
+      No {{ genre_label }} playlists yet.
+      {% if user.is_authenticated %}<a href="{% url 'playlist_create' %}">Create the first one!</a>
+      {% else %}<a href="{% url 'signup' %}">Sign up</a> to create the first one!{% endif %}
+    {% endif %}
+  </div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,7 @@
+{# Renders one form field: {% include "partials/field.html" with field=form.title %} #}
+<div class="field{% if field.widget_type == 'checkbox' %} check{% endif %}">
+  <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+  {{ field }}
+  {% if field.help_text %}<div class="help">{{ field.help_text|safe }}</div>{% endif %}
+  {{ field.errors }}
+</div>

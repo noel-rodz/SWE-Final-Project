@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+{% load static music_extras %}
+
+{% block title %}{{ playlist.title }} - MPLApp{% endblock %}
+
+{% block content %}
+<section class="pl-header">
+  <div class="pl-cover g-{{ playlist.genre }}" aria-hidden="true">
+    {% if playlist.cover_url %}<img src="{{ playlist.cover_url }}" alt="">{% else %}{{ playlist.genre|genre_glyph }}{% endif %}
+  </div>
+  <div>
+    <span class="badge">{{ playlist.get_genre_display }} playlist</span>
+    {% if not playlist.is_public %}<span class="badge">Private</span>{% endif %}
+    <h1>{{ playlist.title }}</h1>
+    {% if playlist.description %}<p class="desc">{{ playlist.description }}</p>{% endif %}
+    <div class="byline muted">
+      Created by <a href="{% url 'user_profile' playlist.owner.username %}">{{ playlist.owner.username }}</a>
+      · {{ songs|length }} song{{ songs|length|pluralize }}
+      · {% if average %}{{ average|stars }} <strong>{{ average }}</strong> ({{ rating_count }} rating{{ rating_count|pluralize }}){% else %}No ratings yet{% endif %}
+    </div>
+
+    <div class="share-box">
+      <input id="share-link" type="text" value="{{ share_link }}" readonly aria-label="Share link">
+      <button class="btn btn-sm" type="button" id="share-btn">Share</button>
+    </div>
+
+    {% if is_owner %}
+      <div class="btn-row" style="margin-top:1rem">
+        <a class="btn btn-sm" href="{% url 'song_add' playlist.pk %}">+ Add Song</a>
+        <a class="btn btn-sm btn-ghost" href="{% url 'playlist_edit' playlist.pk %}">Edit Playlist</a>
+        <a class="btn btn-sm btn-danger" href="{% url 'playlist_delete' playlist.pk %}">Delete Playlist</a>
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head" id="songs">
+    <h2>Songs</h2>
+    {% if is_owner and songs|length > 1 %}<span class="muted small" data-reorder-hint>Drag ⠿ or use the arrows to rearrange</span>{% endif %}
+  </div>
+  {% if songs %}
+    <table class="songs">
+      <thead>
+        <tr>
+          {% if is_owner %}<th></th>{% endif %}
+          <th>#</th><th>Title</th><th>Artist</th><th>Listen</th>
+          {% if is_owner %}<th></th>{% endif %}
+        </tr>
+      </thead>
+      <tbody {% if is_owner %}data-sortable data-reorder-url="{% url 'songs_reorder' playlist.pk %}"{% endif %}>
+        {% for song in songs %}
+          <tr data-song-id="{{ song.pk }}"{% if is_owner %} draggable="true"{% endif %}>
+            {% if is_owner %}
+              <td class="handle-cell">
+                <span class="drag-handle" title="Drag to rearrange" aria-hidden="true">⠿</span>
+                <div class="move-btns">
+                  <form method="post" action="{% url 'song_move' song.pk 'up' %}">
+                    {% csrf_token %}
+                    <button type="submit" class="move" title="Move up" aria-label="Move {{ song.title }} up" {% if forloop.first %}disabled{% endif %}>▲</button>
+                  </form>
+                  <form method="post" action="{% url 'song_move' song.pk 'down' %}">
+                    {% csrf_token %}
+                    <button type="submit" class="move" title="Move down" aria-label="Move {{ song.title }} down" {% if forloop.last %}disabled{% endif %}>▼</button>
+                  </form>
+                </div>
+              </td>
+            {% endif %}
+            <td class="num">{{ forloop.counter }}</td>
+            <td class="song-title">{{ song.title }}</td>
+            <td class="muted">{{ song.artist }}</td>
+            <td>{% if song.url %}<a href="{{ song.url }}" target="_blank" rel="noopener noreferrer">▶ Play</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+            {% if is_owner %}
+              <td class="actions">
+                <div class="btn-row" style="justify-content:flex-end">
+                  <a class="btn btn-sm btn-ghost" href="{% url 'song_edit' song.pk %}">Edit</a>
+                  <a class="btn btn-sm btn-danger" href="{% url 'song_delete' song.pk %}">Remove</a>
+                </div>
+              </td>
+            {% endif %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <div class="empty">
+      This playlist has no songs yet.
+      {% if is_owner %}<br><br><a class="btn" href="{% url 'song_add' playlist.pk %}">Add the first song</a>{% endif %}
+    </div>
+  {% endif %}
+</section>
+
+<section class="section">
+  <div class="rate-box">
+    {% if can_rate %}
+      <form method="post" action="{% url 'rate_playlist' playlist.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.path }}">
+        <input type="hidden" name="share_id" value="{{ playlist.share_id }}">
+        <strong>{% if user_rating %}Your rating{% else %}Rate this playlist{% endif %}</strong>
+        <div class="star-input" role="radiogroup" aria-label="Rating">
+          {% for n in star_range reversed %}
+            <input type="radio" id="star{{ n }}" name="stars" value="{{ n }}" {% if user_rating == n %}checked{% endif %}>
+            <label for="star{{ n }}" title="{{ n }} star{{ n|pluralize }}">★</label>
+          {% endfor %}
+        </div>
+        <button class="btn btn-sm" type="submit">{% if user_rating %}Update rating{% else %}Submit rating{% endif %}</button>
+      </form>
+    {% elif is_owner %}
+      <span class="muted">This is your playlist. Other users can rate it from 1 to 5 stars.</span>
+    {% else %}
+      <span class="muted"><a href="{% url 'login' %}?next={{ request.path|urlencode }}">Log in</a> to rate this playlist.</span>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // Drag-and-drop song order (only rendered for the playlist owner).
+  (function () {
+    const body = document.querySelector("[data-sortable]");
+    if (!body) return;
+    const csrf = document.querySelector("[name=csrfmiddlewaretoken]").value;
+    let dragged = null;
+
+    function renumber() {
+      const rows = [...body.querySelectorAll("tr")];
+      rows.forEach((row, i) => {
+        row.querySelector(".num").textContent = i + 1;
+        const [up, down] = row.querySelectorAll("button.move");
+        up.disabled = i === 0;
+        down.disabled = i === rows.length - 1;
+      });
+      return rows.map((row) => row.dataset.songId);
+    }
+
+    async function save() {
+      const order = renumber();
+      try {
+        const res = await fetch(body.dataset.reorderUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-CSRFToken": csrf },
+          body: JSON.stringify({ order }),
+        });
+        if (!res.ok) throw new Error(res.status);
+      } catch (e) {
+        alert("Couldn't save the new order. The page will reload.");
+        location.reload();
+      }
+    }
+
+    body.addEventListener("dragstart", (e) => {
+      dragged = e.target.closest("tr");
+      dragged.classList.add("dragging");
+      e.dataTransfer.effectAllowed = "move";
+    });
+    body.addEventListener("dragover", (e) => {
+      if (!dragged) return;
+      e.preventDefault();
+      const target = e.target.closest("tr");
+      if (!target || target === dragged) return;
+      const rect = target.getBoundingClientRect();
+      const after = e.clientY > rect.top + rect.height / 2;
+      target.parentNode.insertBefore(dragged, after ? target.nextSibling : target);
+    });
+    body.addEventListener("dragend", () => {
+      if (!dragged) return;
+      dragged.classList.remove("dragging");
+      dragged = null;
+      save();
+    });
+  })();
+</script>
+<script>
+  document.getElementById("share-btn").addEventListener("click", async function () {
+    const input = document.getElementById("share-link");
+    try {
+      await navigator.clipboard.writeText(input.value);
+    } catch (e) {
+      input.select();
+      document.execCommand("copy");
+    }
+    this.textContent = "Link copied!";
+    setTimeout(() => (this.textContent = "Share"), 2000);
+  });
+</script>
+{% endblock %}

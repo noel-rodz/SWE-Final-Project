@@ -1,0 +1,76 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}MPLApp - Music Playlists{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="{% static 'img/favicon.svg' %}">
+  <link rel="stylesheet" href="{% static 'css/style.css' %}">
+</head>
+<body>
+  <nav class="navbar">
+    <a class="brand" href="{% url 'home' %}">MPLApp</a>
+    <div class="links">
+      {% with name=request.resolver_match.url_name %}
+      <a href="{% url 'home' %}" {% if name == 'home' %}class="active"{% endif %}>Home</a>
+      {% if user.is_authenticated %}
+        <a href="{% url 'my_playlists' %}" {% if name == 'my_playlists' %}class="active"{% endif %}>My Playlists</a>
+        <a href="{% url 'profile' %}" {% if name == 'profile' or name == 'profile_edit' %}class="active"{% endif %}>My Profile</a>
+        <form method="post" action="{% url 'logout' %}">
+          {% csrf_token %}
+          <button type="submit">Log Out</button>
+        </form>
+      {% else %}
+        <a href="{% url 'login' %}" {% if name == 'login' %}class="active"{% endif %}>Log In</a>
+        <a href="{% url 'signup' %}" {% if name == 'signup' %}class="active"{% endif %}>Sign Up</a>
+      {% endif %}
+      {% endwith %}
+    </div>
+  </nav>
+
+  {% block full_width %}{% endblock %}
+
+  <main class="container">
+    {% if messages %}
+      <ul class="messages">
+        {% for message in messages %}
+          <li class="{{ message.tags }}">{{ message }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <script>
+    // Photo pickers: show a preview of the chosen file before saving.
+    document.querySelectorAll("[data-image-field]").forEach(function (box) {
+      const input = box.querySelector("[data-file]");
+      const preview = box.querySelector("[data-preview]");
+      const clear = box.querySelector("[data-clear]");
+      const name = box.querySelector("[data-filename]");
+      const original = preview.innerHTML;
+      input.addEventListener("change", function () {
+        const file = input.files[0];
+        if (!file) return;
+        if (clear) clear.checked = false;  // choosing a new photo cancels "Remove"
+        preview.innerHTML = "";
+        const img = document.createElement("img");
+        img.src = URL.createObjectURL(file);
+        img.alt = "";
+        preview.appendChild(img);
+        name.textContent = file.name;
+      });
+      if (clear) clear.addEventListener("change", function () {
+        if (clear.checked) {
+          input.value = "";
+          preview.innerHTML = '<span class="placeholder">Photo will be removed</span>';
+        } else {
+          preview.innerHTML = original;
+        }
+      });
+    });
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

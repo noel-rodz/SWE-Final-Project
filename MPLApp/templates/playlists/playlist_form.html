@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% load static music_extras %}
+
+{% block title %}{% if editing %}Edit{% else %}Create{% endif %} Playlist - MPLApp{% endblock %}
+
+{% block content %}
+<div class="form-narrow">
+  <div class="panel">
+    <h2>{% if editing %}Edit Playlist{% else %}Create Playlist{% endif %}</h2>
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+      {% for field in form %}
+        {% if field.name == "cover_upload" %}
+          {% include "partials/image_field.html" with field=field current=current_cover shape="square" %}
+        {% elif field.name == "cover" %}
+          <div class="field">
+            <label>{{ field.label }}</label>
+            <p class="help" style="margin:-.2rem 0 .5rem">Used when no photo is uploaded.</p>
+            <div class="cover-picker">
+              {% for radio in field %}
+                <label class="cover-option">
+                  {{ radio.tag }}
+                  {% with img=radio.data.value|cover_image %}
+                    {% if img %}
+                      <img src="{% static img %}" alt="">
+                    {% else %}
+                      <img id="genre-cover-preview" src="" alt="" hidden>
+                    {% endif %}
+                  {% endwith %}
+                  <span>{{ radio.choice_label }}</span>
+                </label>
+              {% endfor %}
+            </div>
+            {{ field.errors }}
+          </div>
+        {% else %}
+          {% include "partials/field.html" with field=field %}
+        {% endif %}
+      {% endfor %}
+      <div class="btn-row">
+        <button class="btn" type="submit">Save Playlist</button>
+        <a class="btn btn-ghost" href="{% if editing %}{{ playlist.get_absolute_url }}{% else %}{% url 'my_playlists' %}{% endif %}">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+{# Show the selected genre's photo on the "Genre photo" cover option. #}
+{{ genre_images|json_script:"genre-images" }}
+<script>
+  (function () {
+    const images = JSON.parse(document.getElementById("genre-images").textContent);
+    const select = document.getElementById("id_genre");
+    const preview = document.getElementById("genre-cover-preview");
+    if (!select || !preview) return;
+    function update() {
+      const src = images[select.value];
+      preview.hidden = !src;
+      if (src) preview.src = src;
+    }
+    select.addEventListener("change", update);
+    update();
+  })();
+</script>
+{% endblock %}

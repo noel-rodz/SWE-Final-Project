@@ -117,6 +117,15 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = 'static/'
+STATICFILES_DIRS = [BASE_DIR / 'static']
+
+# User uploads (profile pictures, banners, playlist covers).
+# Saved in MPLApp/media/, which is git-ignored.
+MEDIA_URL = 'media/'
+MEDIA_ROOT = BASE_DIR / 'media'
+
+# Largest image a user can upload, in megabytes.
+MAX_UPLOAD_MB = 5
 
 
 # Email
@@ -128,5 +137,6 @@ MAILERS = {
     },
 }
 
+LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'home'
 LOGOUT_REDIRECT_URL = 'home'

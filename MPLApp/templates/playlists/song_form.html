@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+
+{% block title %}{% if editing %}Edit{% else %}Add{% endif %} Song - MPLApp{% endblock %}
+
+{% block content %}
+<div class="form-narrow">
+  <div class="panel">
+    <h2>{% if editing %}Edit Song{% else %}Add Song{% endif %}</h2>
+    <p class="muted" style="text-align:center;margin-top:-.75rem">in <strong>{{ playlist.title }}</strong></p>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+      {% for field in form %}
+        {% include "partials/field.html" with field=field %}
+      {% endfor %}
+      <div class="btn-row">
+        <button class="btn" type="submit">{% if editing %}Save Song{% else %}Add Song{% endif %}</button>
+        <a class="btn btn-ghost" href="{{ playlist.get_absolute_url }}">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

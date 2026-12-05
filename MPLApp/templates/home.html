@@ -1,31 +1,163 @@
-<!DOCTYPE html>
-<html>
-<head>
-  <title>MPL - Music Playlists</title>
-</head>
-<body>
-  <nav>
-    <a href="{% url 'home' %}">Home</a>
-    {% if user.is_authenticated %}
-      Hi, {{ user.username }}
-      <form method="post" action="{% url 'logout' %}" style="display:inline">
-        {% csrf_token %}
-        <button type="submit">Log out</button>
-      </form>
+{% extends "base.html" %}
+{% load static music_extras %}
+
+{% block content %}
+<section class="hero">
+  {% if not searching %}
+    <h1>Share your music</h1>
+    <p class="muted">Discover, create, and share playlists with other music lovers</p>
+  {% endif %}
+
+  <form class="search" method="get" action="{% url 'home' %}" role="search">
+    <input type="search" name="q" value="{{ query }}" placeholder="Search songs, artists and playlists" aria-label="Search songs, artists and playlists">
+    <button class="btn" type="submit">Search</button>
+  </form>
+</section>
+
+{% if searching %}
+  {# ---------- Search results (genre boxes are hidden while searching) ---------- #}
+  <div class="section-head results-head">
+    <h1>Results for "{{ query }}"</h1>
+    <a href="{% url 'home' %}">Clear search</a>
+  </div>
+
+  <section class="section">
+    <h2>Songs</h2>
+    {% if artist_groups %}
+      <div class="artist-results">
+        {% for group in artist_groups %}
+          <article class="artist-group">
+            <header class="artist-group-head">
+              {% with photo=group.artist|artist_photo %}
+                {% if photo %}<img class="circle" src="{% static photo %}" alt="">
+                {% else %}<div class="circle g-other" aria-hidden="true">{{ group.artist|initial }}</div>{% endif %}
+              {% endwith %}
+              <div>
+                <h3>{{ group.artist }}</h3>
+                <span class="muted small">{{ group.songs|length }} song{{ group.songs|length|pluralize }}</span>
+              </div>
+            </header>
+            <ul class="song-results">
+              {% for song in group.songs %}
+                <li>
+                  <span class="song-title">{{ song.title }}</span>
+                  <span class="muted small">in <a href="{{ song.playlist.get_absolute_url }}">{{ song.playlist.title }}</a> by {{ song.playlist.owner.username }}</span>
+                  <div class="song-actions">
+                    {% if song.url %}<a class="play" href="{{ song.url }}" target="_blank" rel="noopener noreferrer">▶ Play</a>{% endif %}
+                    {% include "partials/add_to_playlist.html" with song=song %}
+                  </div>
+                </li>
+              {% endfor %}
+            </ul>
+          </article>
+        {% endfor %}
+      </div>
     {% else %}
-      <a href="{% url 'login' %}">Log in</a>
-      <a href="{% url 'signup' %}">Sign up</a>
+      <div class="empty">No songs or artists match "{{ query }}".</div>
     {% endif %}
-  </nav>
-  <hr>
+  </section>
 
-  <h1>Share your music</h1>
-  <h2>Recent public playlists</h2>
+  <section class="section">
+    <h2>Playlists</h2>
+    {% if playlists %}
+      <div class="card-grid">
+        {% for p in playlists %}
+          {% include "partials/playlist_card.html" with p=p %}
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty">No playlists match "{{ query }}".</div>
+    {% endif %}
+  </section>
 
-  {% for p in playlists %}
-    <p><strong>{{ p.title }}</strong> by {{ p.owner.username }}</p>
-  {% empty %}
-    <p>No playlists yet.</p>
-  {% endfor %}
-</body>
-</html>
+{% else %}
+  {# ---------- Normal home page ---------- #}
+  <section class="genre-grid" aria-label="Browse by genre">
+    {% for value, label in genres %}
+      <a class="genre-card g-{{ value }}" href="{% url 'genre_playlists' value %}">
+        {% with img=value|genre_image %}{% if img %}<img src="{% static img %}" alt="" loading="lazy">{% endif %}{% endwith %}
+        <span>{{ label }}</span>
+      </a>
+    {% endfor %}
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <h2>Recent playlists</h2>
+    </div>
+    {% if playlists %}
+      <div class="card-grid">
+        {% for p in playlists %}
+          {% include "partials/playlist_card.html" with p=p %}
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty">
+        No playlists yet.
+        {% if user.is_authenticated %}<a href="{% url 'playlist_create' %}">Create the first one!</a>
+        {% else %}<a href="{% url 'signup' %}">Sign up</a> to create the first one!{% endif %}
+      </div>
+    {% endif %}
+  </section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // "+ Add" menus on song search results.
+  (function () {
+    const menus = document.querySelectorAll(".add-menu");
+    if (!menus.length) return;
+
+    // Only one menu open at a time; click outside closes it.
+    menus.forEach((menu) => menu.addEventListener("toggle", () => {
+      if (menu.open) menus.forEach((other) => { if (other !== menu) other.open = false; });
+    }));
+    document.addEventListener("click", (e) => {
+      menus.forEach((menu) => { if (!menu.contains(e.target)) menu.open = false; });
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") menus.forEach((menu) => { menu.open = false; });
+    });
+
+    function markAdded(songKey, playlistId) {
+      // The same song can show up more than once in the results: update every copy.
+      document.querySelectorAll(`.add-menu[data-song-key="${CSS.escape(songKey)}"]`).forEach((menu) => {
+        const form = menu.querySelector(`form[data-playlist="${playlistId}"]`);
+        if (!form) return;
+        const name = form.querySelector(".name").textContent;
+        const done = document.createElement("div");
+        done.className = "add-option added just-added";
+        done.dataset.playlist = playlistId;
+        done.title = "Already in this playlist";
+        done.innerHTML = '<span class="check" aria-hidden="true">✓</span><span class="name"></span>';
+        done.querySelector(".name").textContent = name;
+        form.replaceWith(done);
+      });
+    }
+
+    document.querySelectorAll(".add-option-form").forEach((form) => {
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const button = form.querySelector("button");
+        button.disabled = true;
+        try {
+          const res = await fetch(form.action, {
+            method: "POST",
+            body: new FormData(form),
+            headers: { Accept: "application/json" },
+          });
+          if (!res.ok) throw new Error(res.status);
+          const menu = form.closest(".add-menu");
+          markAdded(menu.dataset.songKey, form.dataset.playlist);
+          const summary = menu.querySelector("summary");
+          summary.textContent = "✓ Added";
+          setTimeout(() => { summary.textContent = "+ Add"; }, 1800);
+        } catch (err) {
+          form.submit();  // fall back to a normal page submit
+        }
+      });
+    });
+  })();
+</script>
+{% endblock %}
