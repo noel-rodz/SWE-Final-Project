@@ -140,3 +140,4 @@ MAILERS = {
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'home'
 LOGOUT_REDIRECT_URL = 'home'
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"

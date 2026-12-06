@@ -69,7 +69,17 @@
             <td class="num">{{ forloop.counter }}</td>
             <td class="song-title">{{ song.title }}</td>
             <td class="muted">{{ song.artist }}</td>
-            <td>{% if song.url %}<a href="{{ song.url }}" target="_blank" rel="noopener noreferrer">▶ Play</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+           <td>
+            {% if song.video_id %}
+              <a href="{{ song.url }}" class="play-link" data-video-id="{{ song.video_id }}" target="_blank" rel="noopener noreferrer">▶ Play</a>
+            {% elif song.playlist_id %}
+              <a href="{{ song.url }}" class="play-link" data-playlist-id="{{ song.playlist_id }}" target="_blank" rel="noopener noreferrer">▶ Play</a>
+            {% elif song.url %}
+              <a href="{{ song.url }}" target="_blank" rel="noopener noreferrer">▶ Play</a>
+            {% else %}
+              <span class="muted">—</span>
+            {% endif %}
+            </td>
             {% if is_owner %}
               <td class="actions">
                 <div class="btn-row" style="justify-content:flex-end">
@@ -113,6 +123,21 @@
     {% endif %}
   </div>
 </section>
+
+<div id="player-wrap"><div id="player"></div></div>
+
+<div id="now-playing" hidden>
+  <button type="button" id="np-toggle" aria-label="Play or pause">⏸</button>
+  <span id="np-title"></span>
+  <span id="np-time" class="np-time">0:00</span>
+  <input type="range" id="np-seek" min="0" max="100" value="0" step="0.1" aria-label="Seek">
+  <span id="np-duration" class="np-time">0:00</span>
+</div>
+
+<div id="embed-notice" role="status" hidden>
+  <span id="embed-notice-text"></span>
+  <button type="button" id="embed-notice-close" aria-label="Dismiss">✕</button>
+</div>
 {% endblock %}
 
 {% block scripts %}
@@ -183,6 +208,171 @@
     }
     this.textContent = "Link copied!";
     setTimeout(() => (this.textContent = "Share"), 2000);
+  });
+</script>
+
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+  var player, playerReady = false, pending = null, current = null;
+  var ticker = null, seeking = false;
+
+  var bar = document.getElementById("now-playing");
+  var toggleBtn = document.getElementById("np-toggle");
+  var npTitle = document.getElementById("np-title");
+  var seek = document.getElementById("np-seek");
+  var timeEl = document.getElementById("np-time");
+  var durEl = document.getElementById("np-duration");
+  var notice = document.getElementById("embed-notice");
+  var noticeText = document.getElementById("embed-notice-text");
+  var noticeTimer = null;
+
+  function showNotice(songTitle) {
+    noticeText.textContent =
+      "“" + songTitle + "” can’t be played here because its owner has disabled embedding on other sites. " +
+      "Click “↗ Open link” to listen on the original site.";
+    notice.hidden = false;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(function () { notice.hidden = true; }, 10000);
+  }
+
+  document.getElementById("embed-notice-close").addEventListener("click", function () {
+    notice.hidden = true;
+  });
+
+  function fmt(s) {
+    s = Math.max(0, Math.floor(s || 0));
+    var m = Math.floor(s / 60), sec = s % 60;
+    return m + ":" + (sec < 10 ? "0" : "") + sec;
+  }
+
+  // Refresh the slider and times from the player.
+  function tick() {
+    if (!playerReady || seeking) return;
+    var t = player.getCurrentTime() || 0;
+    var d = player.getDuration() || 0;
+    seek.max = d || 100;
+    seek.value = t;
+    timeEl.textContent = fmt(t);
+    durEl.textContent = fmt(d);
+  }
+  function startTicker() { if (!ticker) ticker = setInterval(tick, 250); }
+  function stopTicker() { clearInterval(ticker); ticker = null; }
+
+  function setPlaying(isPlaying) {
+    if (!current) return;
+    current.link.textContent = isPlaying ? "⏸ Pause" : "▶ Play";
+    toggleBtn.textContent = isPlaying ? "⏸" : "▶";
+  }
+
+  function hideBar() {
+    stopTicker();
+    bar.hidden = true;
+    document.body.classList.remove("has-player");
+  }
+
+  function startPlayback(item) {
+    if (item.playlistId) {
+      player.loadPlaylist({ list: item.playlistId, listType: "playlist" });
+    } else {
+      player.loadVideoById(item.videoId);
+    }
+    player.playVideo();
+  }
+
+  // Must be global: the YouTube API calls it once it has loaded.
+  function onYouTubeIframeAPIReady() {
+    player = new YT.Player("player", {
+      width: "356",
+      height: "200",
+      playerVars: { playsinline: 1, origin: window.location.origin },
+      events: {
+        onReady: function () {
+          player.setVolume(100);
+          player.unMute();
+          playerReady = true;
+          if (pending) { startPlayback(pending); pending = null; }
+        },
+        onStateChange: function (e) {
+          if (!current) return;
+          if (e.data === YT.PlayerState.PLAYING) {
+            setPlaying(true);
+            startTicker();
+          } else if (e.data === YT.PlayerState.PAUSED) {
+            setPlaying(false);
+            stopTicker();
+            tick();
+          } else if (e.data === YT.PlayerState.ENDED) {
+            setPlaying(false);
+            current = null;
+            hideBar();
+          }
+        },
+        onError: function (e) {
+          console.log("YT error code:", e.data);
+          if (!current) return;
+          var row = current.link.closest("tr");
+          var titleCell = row && row.querySelector(".song-title");
+          current.link.dataset.failed = "1";
+          current.link.textContent = "↗ Open link";
+          current.link.title = "This song can't be played here. Click to open it on the original site.";
+          showNotice(titleCell ? titleCell.textContent.trim() : "This song");
+          current = null;
+          hideBar();
+        },
+      },
+    });
+  }
+
+  function togglePlayback() {
+    if (!current || !playerReady) return;
+    if (player.getPlayerState() === YT.PlayerState.PLAYING) player.pauseVideo();
+    else player.playVideo();
+  }
+
+  // Play / pause button in the bar
+  toggleBtn.addEventListener("click", togglePlayback);
+
+  // Slider: update the time label while dragging, jump when released
+  seek.addEventListener("input", function () {
+    seeking = true;
+    timeEl.textContent = fmt(seek.value);
+  });
+  seek.addEventListener("change", function () {
+    if (playerReady && current) player.seekTo(parseFloat(seek.value), true);
+    seeking = false;
+  });
+
+  // Play links in the table
+  document.addEventListener("click", function (e) {
+    var link = e.target.closest(".play-link");
+    if (!link || link.dataset.failed) return;
+    e.preventDefault();
+
+    // Same song clicked again: toggle pause/resume
+    if (current && current.link === link) { togglePlayback(); return; }
+
+    if (current) current.link.textContent = "▶ Play";
+
+    var videoId = link.dataset.videoId || null;
+    var playlistId = videoId ? null : link.dataset.playlistId;
+    current = { link: link, videoId: videoId, playlistId: playlistId };
+
+    var row = link.closest("tr");
+    var titleCell = row && row.querySelector(".song-title");
+    var artistCell = row && row.querySelector("td.muted");
+    npTitle.textContent = titleCell
+      ? titleCell.textContent.trim() + (artistCell ? " — " + artistCell.textContent.trim() : "")
+      : "Now playing";
+
+    seek.value = 0;
+    timeEl.textContent = "0:00";
+    durEl.textContent = "0:00";
+    setPlaying(true);
+    bar.hidden = false;
+    document.body.classList.add("has-player");
+
+    if (playerReady) startPlayback(current);
+    else pending = current;
   });
 </script>
 {% endblock %}

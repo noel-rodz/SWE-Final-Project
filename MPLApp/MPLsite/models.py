@@ -1,5 +1,8 @@
 import uuid
+import re
 
+from functools import cached_property
+from urllib.parse import parse_qs, urlparse
 from django.contrib.auth.models import User
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -8,6 +11,11 @@ from django.templatetags.static import static
 from django.urls import reverse
 
 from .uploads import cover_upload_to, validate_image_size
+
+VIDEO_ID_RE = re.compile(r"[A-Za-z0-9_-]{11}")
+# PL = user playlists, OL = album playlists, UU = channel uploads, FL = favorites
+PLAYLIST_ID_RE = re.compile(r"(?:PL|OL|UU|FL)[A-Za-z0-9_-]{10,40}")
+YOUTUBE_HOSTS = {"youtube.com", "music.youtube.com", "youtube-nocookie.com"}
 
 # models
 
@@ -116,6 +124,45 @@ class Song(models.Model):
 
     class Meta:
         ordering = ["position", "id"]
+
+
+
+    @cached_property
+    def _youtube(self):
+        """(video_id, playlist_id) parsed from `url`. Either may be None."""
+        if not self.url:
+            return None, None
+        parsed = urlparse(self.url)
+        host = (parsed.hostname or "").lower().removeprefix("www.").removeprefix("m.")
+        query = parse_qs(parsed.query)
+
+        if host == "youtu.be":
+            video = parsed.path.lstrip("/").split("/")[0]
+        elif host in YOUTUBE_HOSTS:
+            if parsed.path == "/watch":
+                video = query.get("v", [None])[0]
+            else:
+                m = re.match(r"^/(?:embed|shorts|live|v)/([^/?]+)", parsed.path)
+                video = m.group(1) if m else None
+        else:
+            return None, None
+
+        playlist = query.get("list", [None])[0]
+        if not (video and VIDEO_ID_RE.fullmatch(video)):
+            video = None
+        if not (playlist and PLAYLIST_ID_RE.fullmatch(playlist)):
+            playlist = None
+        return video, playlist
+
+    @property
+    def video_id(self):
+        return self._youtube[0]
+
+    @property
+    def playlist_id(self):
+        return self._youtube[1]
+
+    
 
     def save(self, *args, **kwargs):
         # New songs go to the end of the playlist.

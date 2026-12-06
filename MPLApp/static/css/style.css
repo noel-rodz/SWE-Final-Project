@@ -744,3 +744,107 @@ button.add-option:disabled { opacity: .5; cursor: wait; }
   .box-grid { grid-template-columns: repeat(2, 1fr); }
   .genre-banner h1 { font-size: 2rem; }
 }
+
+/* ---------- Audio-only YouTube player (kept off-screen) ---------- */
+#player-wrap {
+  position: fixed;
+  left: -9999px;
+  top: 0;
+  width: 356px;
+  height: 200px;
+  overflow: hidden;
+  pointer-events: none;
+}
+#player-wrap iframe { width: 100%; height: 100%; display: block; }
+
+/* ---------- Now-playing bar with progress slider ---------- */
+#now-playing {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: .9rem;
+  padding: .7rem 2rem;
+  background: var(--surface);
+  border-top: 1px solid #3a3f58;
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, .35);
+}
+#now-playing[hidden] { display: none; }
+#np-toggle {
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-size: 1rem;
+  cursor: pointer;
+}
+#np-toggle:hover { background: var(--accent-hover); }
+#np-title {
+  flex: 0 1 220px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: .9rem;
+}
+.np-time {
+  flex-shrink: 0;
+  font-size: .78rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 2.6rem;
+  text-align: center;
+}
+#np-seek {
+  flex: 1;
+  min-width: 80px;
+  height: 6px;
+  accent-color: var(--accent-soft);
+  cursor: pointer;
+}
+
+/* Keep the bottom of the page from being hidden behind the bar. */
+body.has-player { padding-bottom: 4.5rem; }
+
+@media (max-width: 860px) {
+  #now-playing { padding: .6rem 1rem; gap: .6rem; }
+  #np-title { flex-basis: 90px; }
+}
+
+/* ---------- "Open link" disclaimer ---------- */
+#embed-notice {
+  position: fixed;
+  left: 50%;
+  bottom: 5rem;               /* sits just above the now-playing bar */
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: flex-start;
+  gap: .75rem;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  background: var(--surface-2);
+  border-left: 4px solid var(--star);
+  border-radius: 8px;
+  padding: .7rem 1rem;
+  font-size: .85rem;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .45);
+}
+#embed-notice[hidden] { display: none; }
+#embed-notice button {
+  background: none;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: .9rem;
+  line-height: 1;
+  padding: 0;
+}
+#embed-notice button:hover { color: #fff; }
