@@ -848,3 +848,23 @@ body.has-player { padding-bottom: 4.5rem; }
   padding: 0;
 }
 #embed-notice button:hover { color: #fff; }
+
+/* ---------- Volume control ---------- */
+#np-mute {
+  flex-shrink: 0;
+  background: none;
+  border: 0;
+  color: #fff;
+  font-size: 1.1rem;
+  cursor: pointer;
+  padding: .2rem .3rem;
+}
+#np-volume {
+  flex: 0 0 90px;
+  height: 6px;
+  accent-color: var(--accent-soft);
+  cursor: pointer;
+}
+@media (max-width: 860px) {
+  #np-volume { display: none; }   /* phones use the hardware volume buttons */
+}

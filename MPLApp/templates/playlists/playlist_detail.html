@@ -132,6 +132,8 @@
   <span id="np-time" class="np-time">0:00</span>
   <input type="range" id="np-seek" min="0" max="100" value="0" step="0.1" aria-label="Seek">
   <span id="np-duration" class="np-time">0:00</span>
+  <button type="button" id="np-mute" aria-label="Mute">🔊</button>
+  <input type="range" id="np-volume" min="0" max="100" value="100" step="1" aria-label="Volume">
 </div>
 
 <div id="embed-notice" role="status" hidden>
@@ -225,6 +227,44 @@
   var notice = document.getElementById("embed-notice");
   var noticeText = document.getElementById("embed-notice-text");
   var noticeTimer = null;
+  var muteBtn = document.getElementById("np-mute");
+  var volEl = document.getElementById("np-volume");
+  var volume = 100, muted = false;
+
+  // Restore the saved volume (storage can be unavailable, so guard it).
+  try {
+    var saved = localStorage.getItem("mpl-volume");
+    if (saved !== null) volume = Math.min(100, Math.max(0, parseInt(saved, 10) || 0));
+    muted = localStorage.getItem("mpl-muted") === "1";
+  } catch (err) {}
+  volEl.value = volume;
+
+  function updateVolIcon() {
+    muteBtn.textContent = (muted || volume === 0) ? "🔇" : (volume < 50 ? "🔉" : "🔊");
+  }
+
+  function applyVolume() {
+    updateVolIcon();
+    if (!playerReady) return;
+    player.setVolume(volume);
+    if (muted || volume === 0) player.mute(); else player.unMute();
+  }
+
+  volEl.addEventListener("input", function () {
+    volume = parseInt(volEl.value, 10);
+    if (volume > 0) muted = false;
+    applyVolume();
+    try { localStorage.setItem("mpl-volume", volume); localStorage.setItem("mpl-muted", muted ? "1" : "0"); } catch (err) {}
+  });
+
+  muteBtn.addEventListener("click", function () {
+    muted = !muted;
+    if (!muted && volume === 0) { volume = 50; volEl.value = 50; }
+    applyVolume();
+    try { localStorage.setItem("mpl-volume", volume); localStorage.setItem("mpl-muted", muted ? "1" : "0"); } catch (err) {}
+  });
+
+  updateVolIcon();
 
   function showNotice(songTitle) {
     noticeText.textContent =
@@ -287,14 +327,14 @@
       playerVars: { playsinline: 1, origin: window.location.origin },
       events: {
         onReady: function () {
-          player.setVolume(100);
-          player.unMute();
           playerReady = true;
+          applyVolume();
           if (pending) { startPlayback(pending); pending = null; }
         },
         onStateChange: function (e) {
           if (!current) return;
           if (e.data === YT.PlayerState.PLAYING) {
+            applyVolume();
             setPlaying(true);
             startTicker();
           } else if (e.data === YT.PlayerState.PAUSED) {
