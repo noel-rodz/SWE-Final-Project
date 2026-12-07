@@ -68,7 +68,7 @@
             {% endif %}
             <td class="num">{{ forloop.counter }}</td>
             <td class="song-title">{{ song.title }}</td>
-                        <td class="muted">{{ song.artist }}</td>
+                        <td class="muted"><a class="artist-link" href="{% url 'artist_detail' song.artist %}">{{ song.artist }}</a></td>
             <td>
               {% if song.video_id %}
                 <a href="{{ song.url }}" class="play-link" data-turbo="false" data-video-id="{{ song.video_id }}" target="_blank" rel="noopener noreferrer">▶ Play</a>

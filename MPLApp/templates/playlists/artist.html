@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% load static music_extras %}
+
+{% block title %}{{ artist }} - MPLApp{% endblock %}
+
+{% block content %}
+{% with photo=artist|artist_photo %}
+<section class="artist-hero">
+  {% if photo %}<img class="artist-hero-bg" src="{% static photo %}" alt="">{% endif %}
+  <div class="artist-hero-inner">
+    {% if photo %}
+      <img class="artist-hero-photo" src="{% static photo %}" alt="{{ artist }}">
+    {% else %}
+      <div class="artist-hero-photo g-other" aria-hidden="true">{{ artist|initial }}</div>
+    {% endif %}
+    <div>
+      <span class="badge">Artist</span>
+      <h1>{{ artist }}</h1>
+      <p class="muted">
+        {{ song_count }} song{{ song_count|pluralize }} ·
+        in {{ playlists|length }} playlist{{ playlists|length|pluralize }}
+      </p>
+    </div>
+  </div>
+</section>
+{% endwith %}
+
+<section class="section">
+  <h2>Songs</h2>
+  {% if not tracks %}<div class="empty">No playlists have songs by {{ artist }} yet.</div>{% endif %}
+  <ol class="artist-tracks">
+    {% for track in tracks %}
+      {% with song=track.song %}
+      <li class="artist-track">
+        <span class="num">{{ forloop.counter }}</span>
+        <div class="artist-track-main">
+          <span class="song-title">{{ song.title }}</span>
+          <span class="muted small">
+            in
+            {% for p in track.playlists %}
+              <a href="{{ p.get_absolute_url }}">{{ p.title }}</a>{% if not forloop.last %}, {% endif %}
+            {% endfor %}
+          </span>
+        </div>
+        <div class="song-actions">
+          {% if song.url %}<a class="play{% if song.video_id or song.yt_playlist_id or song.spotify_uri %} play-link{% endif %}" href="{{ song.url }}" target="_blank" rel="noopener noreferrer"
+            {% if song.video_id %}data-video-id="{{ song.video_id }}"
+            {% elif song.yt_playlist_id %}data-playlist-id="{{ song.yt_playlist_id }}"
+            {% elif song.spotify_uri %}data-spotify-uri="{{ song.spotify_uri }}"{% endif %}
+            data-play-key="{{ song.pk }}" data-song-title="{{ song.title }}" data-song-artist="{{ song.artist }}">▶ Play</a>{% endif %}
+          {% include "partials/add_to_playlist.html" with song=song %}
+        </div>
+      </li>
+      {% endwith %}
+    {% endfor %}
+  </ol>
+</section>
+
+{% if playlists %}
+<section class="section">
+  <h2>Appears in</h2>
+  <div class="box-grid">
+    {% for p in playlists %}
+      <a class="pl-box" href="{{ p.get_absolute_url }}">
+        <div class="pl-box-art g-{{ p.genre }}">
+          {% if p.cover_url %}<img src="{{ p.cover_url }}" alt="" loading="lazy">{% endif %}
+          <span class="pl-box-rating">
+            {% if p.avg_rating %}★ {{ p.avg_rating|floatformat:1 }}{% else %}New{% endif %}
+          </span>
+          <span class="pl-box-count">{{ p.artist_song_count }} of {{ p.song_count }} song{{ p.song_count|pluralize }}</span>
+        </div>
+        <div class="pl-box-title">{{ p.title }}{% if not p.is_public %} <span class="badge">Private</span>{% endif %}</div>
+        <div class="pl-box-meta">
+          {% if p.avg_rating %}{{ p.avg_rating|stars }}{% else %}<span>No ratings yet</span>{% endif %}
+          <span>· by {{ p.owner.username }}</span>
+        </div>
+      </a>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

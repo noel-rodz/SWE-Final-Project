@@ -19,13 +19,14 @@
       {% if profile.bio %}<div class="bio">{{ profile.bio }}</div>{% endif %}
       {% if profile.now_playing_title %}
         {% if profile.now_playing_url %}
-          <a class="now-playing listen mpl-play" href="{{ profile.now_playing_url }}" target="_blank" rel="noopener noreferrer"
-             data-song-title="{{ profile.now_playing_title }}" data-idle-label="▶ Listen"
-             data-np-title="{{ profile.now_playing_title }}{% if profile.now_playing_artist %} — {{ profile.now_playing_artist }}{% endif %}"
+          <a class="now-playing listen{% if profile.now_playing_video_id or profile.now_playing_yt_playlist_id or profile.now_playing_spotify_uri %} play-link{% endif %}"
+             href="{{ profile.now_playing_url }}" target="_blank" rel="noopener noreferrer"
+             data-play-key="profile-{{ profile_user.pk }}" data-idle-label="▶ Listen"
+             data-song-title="{{ profile.now_playing_title }}" data-song-artist="{{ profile.now_playing_artist }}"
              {% if profile.now_playing_video_id %}data-video-id="{{ profile.now_playing_video_id }}"
              {% elif profile.now_playing_yt_playlist_id %}data-playlist-id="{{ profile.now_playing_yt_playlist_id }}"
              {% elif profile.now_playing_spotify_uri %}data-spotify-uri="{{ profile.now_playing_spotify_uri }}"{% endif %}
-             title="Listen to {{ profile.now_playing_title }} (opens in a new tab)">
+             title="Listen to {{ profile.now_playing_title }}">
         {% else %}
           <div class="now-playing" title="Currently listening">
         {% endif %}
@@ -56,7 +57,8 @@
           <a class="tile g-{{ p.genre }}" href="{{ p.get_absolute_url }}">{% if p.cover_url %}<img src="{{ p.cover_url }}" alt="" loading="lazy">{% endif %}<span>{{ p.title }}</span></a>
         {% endfor %}
       </div>
-      <button class="scroll-btn" type="button" aria-label="Scroll right">▶</button>
+      <button class="scroll-btn prev" type="button" aria-label="Scroll left" hidden>◀</button>
+      <button class="scroll-btn next" type="button" aria-label="Scroll right" hidden>▶</button>
     </div>
   {% else %}
     <p class="muted">No playlists yet.</p>
@@ -73,7 +75,8 @@
           <a class="tile g-{{ p.genre }}" href="{{ p.get_absolute_url }}">{% if p.cover_url %}<img src="{{ p.cover_url }}" alt="" loading="lazy">{% endif %}<span>{{ p.title }}</span></a>
         {% endfor %}
       </div>
-      <button class="scroll-btn" type="button" aria-label="Scroll right">▶</button>
+      <button class="scroll-btn prev" type="button" aria-label="Scroll left" hidden>◀</button>
+      <button class="scroll-btn next" type="button" aria-label="Scroll right" hidden>▶</button>
     </div>
   {% else %}
     <p class="muted">No liked playlists yet.</p>
@@ -127,7 +130,7 @@
     <div class="scroller-wrap">
       <div class="scroller">
         {% for a in favorite_artists %}
-          <a class="artist" href="{% url 'home' %}?q={{ a.name|urlencode }}" style="color:#fff;text-decoration:none">
+          <a class="artist" href="{% url 'artist_detail' a.name %}" style="color:#fff;text-decoration:none">
             {% with photo=a.name|artist_photo %}
               {% if photo %}<img class="circle" src="{% static photo %}" alt="" loading="lazy">
               {% else %}<div class="circle g-other" aria-hidden="true">{{ a.name|initial }}</div>{% endif %}
@@ -136,7 +139,8 @@
           </a>
         {% endfor %}
       </div>
-      <button class="scroll-btn" type="button" aria-label="Scroll right">▶</button>
+      <button class="scroll-btn prev" type="button" aria-label="Scroll left" hidden>◀</button>
+      <button class="scroll-btn next" type="button" aria-label="Scroll right" hidden>▶</button>
     </div>
   {% elif is_me %}
     <p class="muted">You haven't added any artists yet. <a href="{% url 'profile' %}?edit=artists#liked-artists">Add your favorites</a>.</p>
@@ -148,16 +152,19 @@
 
 {% block scripts %}
 <script>
+  // ◀ ▶ buttons on the playlist and artist rows: each shows only when there is more to see that way.
   document.querySelectorAll(".scroller-wrap").forEach(function (wrap) {
     const row = wrap.querySelector(".scroller");
-    const btn = wrap.querySelector(".scroll-btn");
-    const update = () => { btn.hidden = row.scrollWidth <= row.clientWidth + 4; };
-    btn.addEventListener("click", () => {
-      const atEnd = row.scrollLeft + row.clientWidth >= row.scrollWidth - 4;
-      row.scrollLeft = atEnd ? 0 : row.scrollLeft + row.clientWidth * 0.8;
-    });
-    window.addEventListener("resize", update);
-    update();
+    const prev = wrap.querySelector(".scroll-btn.prev");
+    const next = wrap.querySelector(".scroll-btn.next");
+    const update = () => {
+      prev.hidden = row.scrollLeft <= 4;
+      next.hidden = row.scrollLeft + row.clientWidth >= row.scrollWidth - 4;
+    };
+    prev.addEventListener("click", () => row.scrollBy({ left: -row.clientWidth * 0.8 }));
+    next.addEventListener("click", () => row.scrollBy({ left: row.clientWidth * 0.8 }));
+    row.addEventListener("scroll", update, { passive: true });
+    new ResizeObserver(update).observe(row);   // also runs once right away
   });
 </script>
 {% endblock %}

@@ -3,6 +3,7 @@
 from functools import lru_cache
 
 from django import template
+from django.conf import settings
 from django.contrib.staticfiles import finders
 from django.utils.html import format_html
 from django.utils.text import slugify
@@ -24,13 +25,21 @@ def cover_image(cover_key):
     return Playlist.COVER_IMAGES.get(cover_key, "")
 
 
-@lru_cache(maxsize=256)
-def _find_artist_photo(slug):
+def _search_artist_photo(slug):
     for ext in ("webp", "png", "jpg", "jpeg"):
         path = f"img/artists/{slug}.{ext}"
         if finders.find(path):
             return path
     return ""
+
+
+_cached_artist_photo = lru_cache(maxsize=256)(_search_artist_photo)
+
+
+def _find_artist_photo(slug):
+    # While developing (DEBUG), look every time so a newly added photo shows up right away.
+    # In production, remember the answer instead of checking the disk on every page.
+    return _search_artist_photo(slug) if settings.DEBUG else _cached_artist_photo(slug)
 
 
 @register.filter

@@ -5,6 +5,7 @@ from . import views
 urlpatterns = [
     path("", views.home, name="home"),
     path("genre/<slug:genre>/", views.genre_playlists, name="genre_playlists"),
+    path("artist/<path:name>/", views.artist_detail, name="artist_detail"),
     path("playlists/mine/", views.my_playlists, name="my_playlists"),
     path("playlists/new/", views.playlist_create, name="playlist_create"),
     path("playlists/<int:pk>/", views.playlist_detail, name="playlist_detail"),

@@ -199,6 +199,7 @@ class NowPlayingLinkTests(TestCase):
             profile.save()
             response = self.client.get(reverse("user_profile", args=["iris"]))
             self.assertContains(response, attribute)
+            self.assertContains(response, "now-playing listen play-link")   # plays in the site-wide player
 
     def test_other_sites_just_open_in_a_new_tab(self):
         Profile.objects.create(
@@ -208,6 +209,7 @@ class NowPlayingLinkTests(TestCase):
         response = self.client.get(reverse("user_profile", args=["iris"]))
         self.assertContains(response, 'href="https://soundcloud.com/someone/two-of-us"')
         self.assertNotContains(response, "data-video-id")
+        self.assertNotContains(response, "now-playing listen play-link")
         self.assertNotContains(response, "data-spotify-uri")
 
     def test_without_link_song_is_not_clickable(self):

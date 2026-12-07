@@ -191,6 +191,54 @@ def _search_songs_by_artist(query):
     )
 
 
+def artist_detail(request, name):
+    """Artist page: big photo and name, their songs, and the playlists they appear in.
+
+    Artists aren't stored as their own objects, so the page gathers every song whose
+    artist matches the name (ignoring case and extra spaces) in playlists you can see.
+    """
+    name = " ".join(name.split())
+    visible = Q(playlist__is_public=True)
+    if request.user.is_authenticated:
+        visible |= Q(playlist__owner=request.user)
+    songs = list(
+        Song.objects.filter(visible, artist__iexact=name)
+        .select_related("playlist", "playlist__owner")
+        .order_by("title", "playlist__title")
+    )
+    if not name:
+        raise Http404("No artist name")
+
+    # One row per song, listing every playlist it shows up in.
+    tracks = {}
+    for song in songs:
+        track = tracks.setdefault(_song_key(song.title, song.artist), {"song": song, "playlists": []})
+        if song.playlist not in track["playlists"]:
+            track["playlists"].append(song.playlist)
+    tracks = sorted(tracks.values(), key=lambda t: (-len(t["playlists"]), t["song"].title.lower()))
+
+    # The playlists, with how many of this artist's songs each one has.
+    artist_counts = {}
+    for song in songs:
+        artist_counts[song.playlist_id] = artist_counts.get(song.playlist_id, 0) + 1
+    playlists = list(
+        _with_stats(Playlist.objects.filter(pk__in=artist_counts))
+        .order_by(F("avg_rating").desc(nulls_last=True), "-created_at")
+    )
+    for p in playlists:
+        p.artist_song_count = artist_counts[p.pk]
+
+    if request.user.is_authenticated:
+        _attach_add_options([{"songs": [t["song"] for t in tracks]}], request.user)
+
+    return render(request, "playlists/artist.html", {
+        "artist": songs[0].artist.strip() if songs else name,
+        "tracks": tracks,
+        "playlists": playlists,
+        "song_count": len(tracks),
+    })
+
+
 GENRE_SORTS = {
     "top": ("Top rated", [F("avg_rating").desc(nulls_last=True), "-created_at"]),
     "new": ("Newest", ["-created_at"]),
@@ -222,7 +270,7 @@ def genre_playlists(request, genre):
     return render(request, "playlists/genre.html", {
         "genre": genre,
         "genre_label": labels[genre],
-        "genre_image": Playlist.GENRE_IMAGES.get(genre),
+        "genre_image": Playlist.GENRE_BANNERS.get(genre) or Playlist.GENRE_IMAGES.get(genre),
         "genres": Playlist.GENRE_CHOICES,
         "playlists": playlists,
         "query": query,

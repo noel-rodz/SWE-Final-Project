@@ -14,7 +14,9 @@
   <div id="spotify-wrap"><div id="spotify-embed"></div></div>
 
   <div id="now-playing" hidden>
+    <button type="button" id="np-prev" class="np-skip" aria-label="Previous song" title="Previous song (or restart this one)">⏮</button>
     <button type="button" id="np-toggle" aria-label="Play or pause">⏸</button>
+    <button type="button" id="np-next" class="np-skip" aria-label="Next song" title="Next song">⏭</button>
     <span id="np-title"></span>
     <span id="np-time" class="np-time">0:00</span>
     <input type="range" id="np-seek" min="0" max="100" value="0" step="0.1" aria-label="Seek">
@@ -85,10 +87,15 @@
   <script data-turbo-eval="false">
     var player, playerReady = false, pending = null, current = null, queue = [];
     var spApi = null, spController = null, spCreating = false, spPending = null;
+    // Spotify loads a song in the background and says "ready" when it's done.
+    // spLoadedUri = the song the card has (or is loading); spWaiting = play it once it's ready.
+    var spLoadedUri = null, spWaiting = false, spWaitTimer = null;
     var ticker = null, seeking = false;
 
     var bar = document.getElementById("now-playing");
     var toggleBtn = document.getElementById("np-toggle");
+    var prevBtn = document.getElementById("np-prev");
+    var nextBtn = document.getElementById("np-next");
     var npTitle = document.getElementById("np-title");
     var seek = document.getElementById("np-seek");
     var timeEl = document.getElementById("np-time");
@@ -100,41 +107,59 @@
     var noticeText = document.getElementById("embed-notice-text");
     var noticeTimer = null;
 
+    // A .play-link is either inside a playlist table row (<tr data-song-id>) or stands alone
+    // (search results, profile "currently listening") and carries data-play-key, data-song-title
+    // and data-song-artist itself.
+    function keyOf(link) {
+      if (link.dataset.playKey) return link.dataset.playKey;
+      var row = link.closest("tr");
+      return row ? row.dataset.songId : null;
+    }
     function itemFromLink(link) {
       var row = link.closest("tr");
-      var t = row.querySelector(".song-title"), a = row.querySelector("td.muted");
+      var t = row && row.querySelector(".song-title"), a = row && row.querySelector("td.muted");
       return {
         kind: link.dataset.spotifyUri ? "sp" : "yt",
         videoId: link.dataset.videoId || null,
         playlistId: link.dataset.videoId ? null : (link.dataset.playlistId || null),
         uri: link.dataset.spotifyUri || null,
-        songId: row.dataset.songId,
-        title: t ? t.textContent.trim() : "Now playing",
-        artist: a ? a.textContent.trim() : "",
+        songId: keyOf(link),
+        title: link.dataset.songTitle || (t ? t.textContent.trim() : "Now playing"),
+        artist: link.dataset.songArtist || (a ? a.textContent.trim() : ""),
         failed: !!link.dataset.failed
       };
     }
     function linkFor(item) {
-      return item ? document.querySelector('tr[data-song-id="' + item.songId + '"] .play-link') : null;
+      if (!item) return null;
+      var links = document.querySelectorAll(".play-link");
+      for (var i = 0; i < links.length; i++) {
+        if (keyOf(links[i]) === item.songId) return links[i];
+      }
+      return null;
     }
+    // The text that changes between Play/Pause: the link, or its [data-listen-label] child.
+    function setLabel(link, text) {
+      (link.querySelector("[data-listen-label]") || link).textContent = text;
+    }
+    function idleLabel(link) { return link.dataset.idleLabel || "▶ Play"; }
     function markFailed(item) {
       item.failed = true;
       var l = linkFor(item);
       if (l) {
         l.dataset.failed = "1";
-        l.textContent = "↗ Open link";
+        setLabel(l, "↗ Open link");
         l.title = "This song can't be played here. Click to open it on the original site.";
       }
     }
     function resetLabel(item) {
       var l = linkFor(item);
-      if (l && !item.failed) l.textContent = "▶ Play";
+      if (l && !item.failed) setLabel(l, idleLabel(l));
     }
     function syncLabels() {
       queue.forEach(function (q) { if (q.failed) markFailed(q); });
       if (current) {
         var l = linkFor(current);
-        if (l) l.textContent = current.playing ? "⏸ Pause" : "▶ Play";
+        if (l) setLabel(l, current.playing ? "⏸ Pause" : idleLabel(l));
       }
     }
 
@@ -220,7 +245,7 @@
       if (!current) return;
       current.playing = isPlaying;
       var l = linkFor(current);
-      if (l) l.textContent = isPlaying ? "⏸ Pause" : "▶ Play";
+      if (l) setLabel(l, isPlaying ? "⏸ Pause" : idleLabel(l));
       toggleBtn.textContent = isPlaying ? "⏸" : "▶";
     }
     function showSpotify(on) { spWrap.classList.toggle("active", on); }
@@ -233,11 +258,39 @@
     }
 
     function playNextFrom(item) {
-      for (var j = queue.indexOf(item) + 1; j < queue.length; j++) {
-        if (!queue[j].failed) { startItem(queue[j]); return true; }
-      }
+      var next = neighbor(item, 1);
+      if (next) { startItem(next); return true; }
       return false;
     }
+    // The closest song before (step -1) or after (step 1) `item` in the queue that can play here.
+    function neighbor(item, step) {
+      for (var j = queue.indexOf(item) + step; j >= 0 && j < queue.length; j += step) {
+        if (!queue[j].failed) return queue[j];
+      }
+      return null;
+    }
+    function updateSkipButtons() {
+      nextBtn.disabled = !(current && neighbor(current, 1));
+      prevBtn.disabled = !current;   // with no earlier song, ⏮ restarts the current one
+    }
+    function currentTime() {
+      if (!current) return 0;
+      if (current.kind === "sp") return window.spPos || 0;
+      return playerReady ? (player.getCurrentTime() || 0) : 0;
+    }
+    function restartCurrent() {
+      if (!current) return;
+      if (current.kind === "sp") { if (spController) { spController.seek(0); spController.resume(); } }
+      else if (playerReady) { player.seekTo(0, true); player.playVideo(); }
+    }
+    nextBtn.addEventListener("click", function () { if (current) playNextFrom(current); });
+    prevBtn.addEventListener("click", function () {
+      if (!current) return;
+      var prev = neighbor(current, -1);
+      // Like most music apps: a few seconds in, ⏮ restarts the song; at the start it goes back one.
+      if (currentTime() > 3 || !prev) restartCurrent();
+      else startItem(prev);
+    });
 
     function startPlayback(item) {
       if (item.playlistId) player.loadPlaylist({ list: item.playlistId, listType: "playlist" });
@@ -290,6 +343,7 @@
 
     function onSpUpdate(e) {
       if (!current || current.kind !== "sp") return;
+      if (spWaiting) return;   // still the previous song's updates while the new one loads
       var d = e.data || {};
       var dur = (d.duration || 0) / 1000, pos = (d.position || 0) / 1000;
       window.spPos = pos;
@@ -306,7 +360,11 @@
         durEl.textContent = fmt(dur);
       }
 
-      if (dur > 0 && d.isPaused && (current.lastPos || 0) >= dur - 2 && (pos === 0 || pos >= dur - 1)) {
+      // The song ended. Spotify doesn't always say it paused at the end: it can keep reporting
+      // "playing" at the full length, so reaching the end counts too.
+      var reachedEnd = dur > 0 && pos >= dur - 0.3;
+      var stoppedAtEnd = dur > 0 && d.isPaused && (current.lastPos || 0) >= dur - 2 && (pos === 0 || pos >= dur - 1);
+      if (reachedEnd || stoppedAtEnd) {
         var done = current;
         setPlaying(false);
         current = null;
@@ -318,13 +376,44 @@
       setPlaying(!d.isPaused);
     }
 
+    // Runs every time the Spotify card finishes loading a song.
+    function onSpReady() {
+      if (!current || current.kind !== "sp") { spWaiting = false; return; }
+      if (current.uri !== spLoadedUri) {   // another song was picked while this one loaded
+        spLoadedUri = current.uri;
+        spController.loadUri(current.uri);
+        return;
+      }
+      if (spWaiting) {
+        spWaiting = false;
+        clearTimeout(spWaitTimer);
+        spController.play();
+      }
+    }
+
+    function waitForSpotify() {
+      spWaiting = true;
+      clearTimeout(spWaitTimer);
+      // Safety net: if Spotify never says "ready", stop waiting and try to play anyway.
+      spWaitTimer = setTimeout(function () {
+        if (!spWaiting) return;
+        spWaiting = false;
+        if (spController && current && current.kind === "sp") spController.play();
+      }, 8000);
+    }
+
     function playSpotify(item) {
       showSpotify(true);
       if (spController) {
+        if (spWaiting) return;   // onSpReady will load this song once the current load finishes
+        if (spLoadedUri === item.uri) { spController.seek(0); spController.play(); return; }
+        spLoadedUri = item.uri;
+        waitForSpotify();
         spController.loadUri(item.uri);
-        spController.play();
       } else if (spApi && !spCreating) {
         spCreating = true;
+        spLoadedUri = item.uri;
+        waitForSpotify();
         spApi.createController(
           document.getElementById("spotify-embed"),
           { width: 352, height: 152, uri: item.uri },
@@ -332,12 +421,7 @@
             spController = ctrl;
             spCreating = false;
             ctrl.addListener("playback_update", onSpUpdate);
-            ctrl.addListener("ready", function () {
-              if (current && current.kind === "sp") {
-                if (current.uri !== item.uri) ctrl.loadUri(current.uri);
-                ctrl.play();
-              }
-            });
+            ctrl.addListener("ready", onSpReady);
           }
         );
       } else if (!spApi) {
@@ -392,6 +476,7 @@
       durEl.textContent = "0:00";
       setPlaying(true);
       updateVolEnabled();
+      updateSkipButtons();
       bar.hidden = false;
       document.body.classList.add("has-player");
 
@@ -409,7 +494,7 @@
       if (!link || link.dataset.failed) return;
       e.preventDefault();
 
-      var id = link.closest("tr").dataset.songId;
+      var id = keyOf(link);
       if (current && current.songId === id) { togglePlayback(); return; }
 
       queue = Array.prototype.map.call(document.querySelectorAll(".play-link"), itemFromLink);

@@ -56,6 +56,11 @@ class GenrePageTests(PlaylistTestBase):
         self.assertNotContains(response, "Secret Jazz")
         self.assertNotContains(response, "Lock In Music")
 
+    def test_every_genre_page_has_its_banner(self):
+        for genre, _ in Playlist.GENRE_CHOICES:
+            response = self.client.get(reverse("genre_playlists", args=[genre]))
+            self.assertContains(response, f"img/genre-banners/{genre}.")
+
     def test_unknown_genre_is_404(self):
         response = self.client.get(reverse("genre_playlists", args=["polka"]))
         self.assertEqual(response.status_code, 404)
@@ -379,6 +384,9 @@ class SongSearchTests(PlaylistTestBase):
         response = self.search("beatles")
         self.assertContains(response, 'data-spotify-uri="spotify:track:0CaBBQsaAiRHhiLmzi7ZRp"')
         self.assertContains(response, 'data-video-id="QDYfEBY9NM4"')
+        # "play-link" hooks the button up to the site-wide player in base.html.
+        self.assertContains(response, 'class="play play-link"', count=2)
+        self.assertContains(response, 'data-song-artist="The Beatles"')
 
     def test_song_title_search_shows_its_artist(self):
         response = self.search("cherry")
@@ -465,3 +473,39 @@ class AddToPlaylistTests(PlaylistTestBase):
         response = self.add(self.mine_without)
         self.assertEqual(response.status_code, 302)
         self.assertEqual(self.mine_without.songs.count(), 0)
+
+
+class ArtistPageTests(PlaylistTestBase):
+    def url(self, name):
+        return reverse("artist_detail", args=[name])
+
+    def test_shows_name_songs_and_playlists(self):
+        other_list = Playlist.objects.create(owner=self.other, title="Sad Girl Hours", genre="pop")
+        Song.objects.create(playlist=other_list, title="Vampire", artist="olivia rodrigo")
+        Song.objects.create(playlist=other_list, title="Drivers License", artist="Olivia Rodrigo")
+        response = self.client.get(self.url("Olivia Rodrigo"))
+        self.assertContains(response, "<h1>Olivia Rodrigo</h1>", html=True)
+        self.assertContains(response, "Drivers License")
+        # "Vampire" is in two playlists but listed once, with both playlists named.
+        self.assertEqual(response.context["song_count"], 2)
+        self.assertContains(response, "Lock In Music")
+        self.assertContains(response, "Sad Girl Hours")
+
+    def test_private_playlists_only_for_owner(self):
+        secret = Playlist.objects.create(owner=self.owner, title="Secret Mix", is_public=False)
+        Song.objects.create(playlist=secret, title="Hidden Track", artist="Olivia Rodrigo")
+        self.assertNotContains(self.client.get(self.url("Olivia Rodrigo")), "Hidden Track")
+        self.client.login(username="owner", password="pass-12345!")
+        self.assertContains(self.client.get(self.url("Olivia Rodrigo")), "Hidden Track")
+
+    def test_artist_without_songs_shows_empty_state(self):
+        response = self.client.get(self.url("Nobody Yet"))
+        self.assertContains(response, "No playlists have songs by Nobody Yet yet.")
+
+    def test_name_with_slash(self):
+        Song.objects.create(playlist=self.playlist, title="Thunderstruck", artist="AC/DC")
+        self.assertContains(self.client.get(self.url("AC/DC")), "Thunderstruck")
+
+    def test_playlist_page_links_to_artist(self):
+        response = self.client.get(self.playlist.get_absolute_url())
+        self.assertContains(response, f'href="{self.url("Olivia Rodrigo")}"')

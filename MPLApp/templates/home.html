@@ -33,7 +33,7 @@
                 {% else %}<div class="circle g-other" aria-hidden="true">{{ group.artist|initial }}</div>{% endif %}
               {% endwith %}
               <div>
-                <h3>{{ group.artist }}</h3>
+                <h3><a class="artist-link" href="{% url 'artist_detail' group.artist %}">{{ group.artist }}</a></h3>
                 <span class="muted small">{{ group.songs|length }} song{{ group.songs|length|pluralize }}</span>
               </div>
             </header>
@@ -43,11 +43,11 @@
                   <span class="song-title">{{ song.title }}</span>
                   <span class="muted small">in <a href="{{ song.playlist.get_absolute_url }}">{{ song.playlist.title }}</a> by {{ song.playlist.owner.username }}</span>
                   <div class="song-actions">
-                    {% if song.url %}<a class="play mpl-play" href="{{ song.url }}" target="_blank" rel="noopener noreferrer"
+                    {% if song.url %}<a class="play{% if song.video_id or song.yt_playlist_id or song.spotify_uri %} play-link{% endif %}" href="{{ song.url }}" target="_blank" rel="noopener noreferrer"
                       {% if song.video_id %}data-video-id="{{ song.video_id }}"
                       {% elif song.yt_playlist_id %}data-playlist-id="{{ song.yt_playlist_id }}"
                       {% elif song.spotify_uri %}data-spotify-uri="{{ song.spotify_uri }}"{% endif %}
-                      data-song-title="{{ song.title }}" data-np-title="{{ song.title }} — {{ song.artist }}">▶ Play</a>{% endif %}
+                      data-play-key="{{ song.pk }}" data-song-title="{{ song.title }}" data-song-artist="{{ song.artist }}">▶ Play</a>{% endif %}
                     {% include "partials/add_to_playlist.html" with song=song %}
                   </div>
                 </li>

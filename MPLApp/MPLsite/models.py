@@ -87,6 +87,19 @@ class Playlist(models.Model):
         "country": "img/genres/country.png",
     }
 
+    # Wide photos for the top of each genre page (/genre/<genre>/).
+    GENRE_BANNERS = {
+        "rock": "img/genre-banners/rock.png",
+        "pop": "img/genre-banners/pop.webp",
+        "electronic": "img/genre-banners/electronic.webp",
+        "latino": "img/genre-banners/latino.webp",
+        "rap": "img/genre-banners/rap.webp",
+        "classical": "img/genre-banners/classical.webp",
+        "jazz": "img/genre-banners/jazz.webp",
+        "country": "img/genre-banners/country.webp",
+        "other": "img/genre-banners/other.webp",
+    }
+
     # Cover photos a user can pick for a playlist (blank = use the genre photo).
     COVER_CHOICES = [
         ("", "Genre photo"),
