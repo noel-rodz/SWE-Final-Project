@@ -116,7 +116,7 @@
       <div class="cm-card">
         <ul class="cm-list">
           {% for c in playlist.playlist_comments %}
-            <li class="cm" data-song-id="{{ c.song_id }}">
+            <li class="cm">
               <span class="cm-avatar">{{ c.user.username|slice:":1"|upper }}</span>
               <div class="cm-main">
                 <div class="cm-meta">
@@ -163,7 +163,7 @@
       <div class="cm-card">
         <ul class="cm-list">
           {% for c in playlist.song_comments %}
-            <li class="cm">
+            <li class="cm" data-song-id="{{ c.song_id }}">
               <span class="cm-avatar">{{ c.user.username|slice:":1"|upper }}</span>
               <div class="cm-main">
                 <div class="cm-meta">
