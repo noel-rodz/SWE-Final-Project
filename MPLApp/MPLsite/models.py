@@ -17,6 +17,8 @@ VIDEO_ID_RE = re.compile(r"[A-Za-z0-9_-]{11}")
 PLAYLIST_ID_RE = re.compile(r"(?:PL|OL|UU|FL)[A-Za-z0-9_-]{10,40}")
 YOUTUBE_HOSTS = {"youtube.com", "music.youtube.com", "youtube-nocookie.com"}
 
+SPOTIFY_RE = re.compile(r"^/(?:intl-[a-z-]+/)?(?:embed/)?(track|album|playlist|episode)/([A-Za-z0-9]{22})")
+
 # models
 
 
@@ -159,8 +161,19 @@ class Song(models.Model):
         return self._youtube[0]
 
     @property
-    def playlist_id(self):
+    def yt_playlist_id(self):
         return self._youtube[1]
+
+    @property
+    def spotify_uri(self):
+        """e.g. 'spotify:track:<id>' parsed from an open.spotify.com link, else None."""
+        if not self.url:
+            return None
+        parsed = urlparse(self.url)
+        if (parsed.hostname or "").lower() != "open.spotify.com":
+            return None
+        m = SPOTIFY_RE.match(parsed.path)
+        return f"spotify:{m.group(1)}:{m.group(2)}" if m else None
 
     
 
