@@ -163,7 +163,7 @@
       <div class="cm-card">
         <ul class="cm-list">
           {% for c in playlist.song_comments %}
-            <li class="cm">
+            <li class="cm" data-song-id="{{ c.song_id }}">
               <span class="cm-avatar">{{ c.user.username|slice:":1"|upper }}</span>
               <div class="cm-main">
                 <div class="cm-meta">
@@ -456,6 +456,15 @@
     document.body.classList.remove("has-player");
   }
 
+    // Start the next playable song after `link`, in table order. Returns false if there is none.
+  function playNextAfter(link) {
+    var links = Array.prototype.slice.call(document.querySelectorAll(".play-link"));
+    for (var j = links.indexOf(link) + 1; j < links.length; j++) {
+      if (!links[j].dataset.failed) { links[j].click(); return true; }
+    }
+    return false;
+  }
+
   // ---------- YouTube ----------
   function startPlayback(item) {
     if (item.playlistId) {
@@ -489,9 +498,11 @@
             stopTicker();
             tick();
           } else if (e.data === YT.PlayerState.ENDED) {
+            var finished = current.link;
             setPlaying(false);
             current = null;
             hideBar();
+            playNextAfter(finished);
           }
         },
         onError: function (e) {
@@ -502,9 +513,11 @@
           current.link.dataset.failed = "1";
           current.link.textContent = "↗ Open link";
           current.link.title = "This song can't be played here. Click to open it on the original site.";
+          var failedLink = current.link;
           showNotice(titleCell ? titleCell.textContent.trim() : "This song");
           current = null;
           hideBar();
+          playNextAfter(failedLink);
         },
       },
     });
@@ -532,6 +545,16 @@
       timeEl.textContent = fmt(pos);
       durEl.textContent = fmt(dur);
     }
+        // Song finished: it was at the very end, and is now paused (at the end or reset to 0:00).
+    if (dur > 0 && d.isPaused && (current.lastPos || 0) >= dur - 2 && (pos === 0 || pos >= dur - 1)) {
+      var finished = current.link;
+      setPlaying(false);
+      current = null;
+      hideBar();
+      playNextAfter(finished);
+      return;
+    }
+    current.lastPos = pos;
     setPlaying(!d.isPaused);
   }
 
@@ -696,20 +719,50 @@
       }
     }
 
+    // Show only the selected song's comments. With no song selected, show a prompt instead.
+    function filterSongComments() {
+      var list = document.querySelector("#comments-songs .cm-list");
+      if (!list) return;
+      var shown = 0;
+      list.querySelectorAll(".cm").forEach(function (li) {
+        var match = !!targetId && li.dataset.songId === targetId;
+        li.hidden = !match;
+        if (match) shown++;
+      });
+
+      var old = list.querySelector(".cm-empty");
+      if (old) old.hidden = true;
+
+      var none = list.querySelector(".cm-none");
+      if (!none) {
+        none = document.createElement("li");
+        none.className = "cm-none";
+        list.appendChild(none);
+      }
+      if (!targetId) none.textContent = "Press 💬 on a song, or play one, to see its comments.";
+      else none.textContent = "No comments on this song yet.";
+      none.hidden = !!targetId && shown > 0;
+
+      var h = document.querySelector("#comments-songs .cm-heading");
+      if (h) h.textContent = targetId ? "Song comments (" + shown + ")" : "Song comments";
+      if (form) form.hidden = !targetId;     // composer appears once a song is chosen
+      if (shown) list.scrollTop = list.scrollHeight;
+    }
+    window.filterSongComments = filterSongComments;
+
     function setTarget(id) {
       targetId = String(id);
-      if (!form) return;
-      form.querySelector("[name=song]").value = targetId;
-      form.querySelector("[name=timestamp]").value = "";
-      document.getElementById("cm-target-name").textContent = titleOf(targetId);
+      if (form) {
+        form.querySelector("[name=song]").value = targetId;
+        form.querySelector("[name=timestamp]").value = "";
+        document.getElementById("cm-target-name").textContent = titleOf(targetId);
+      }
+      filterSongComments();
       refreshAttach();
     }
 
-    // Scroll the feeds to the newest comment.
-    document.querySelectorAll(".cm-list").forEach(function (l) { l.scrollTop = l.scrollHeight; });
-
     document.addEventListener("click", function (e) {
-      // 💬 on a song row: aim the song composer at that song and jump to it.
+      // 💬 on a song row: show that song's comments and jump to them.
       var btn = e.target.closest("[data-open-comments]");
       if (btn) {
         setTarget(btn.dataset.openComments.replace("song-", ""));
@@ -762,7 +815,6 @@
 
     // Follow the song that is playing, but never switch while someone is typing.
     setInterval(function () {
-      if (!form) return;
       var playingId = null;
       if (typeof current !== "undefined" && current && current.link) {
         var row = current.link.closest("tr");
@@ -770,21 +822,19 @@
       }
       if (playingId && playingId !== lastPlayingId) {
         lastPlayingId = playingId;
-        if (form.querySelector("textarea").value === "") setTarget(playingId);
+        var ta = form && form.querySelector("textarea");
+        if (!ta || ta.value === "") setTarget(playingId);
       }
       refreshAttach();
     }, 500);
 
-    // Start on the first song, or the one named in the URL after posting.
-    if (form) {
-      var first = document.querySelector("tbody tr[data-song-id]");
-      var m = location.hash.match(/^#comments-song-(\d+)$/);
-      if (m && rowOf(m[1])) {
-        setTarget(m[1]);
-        document.getElementById("comments-section").scrollIntoView({ block: "center" });
-      } else if (first) {
-        setTarget(first.dataset.songId);
-      }
+    // Start empty. Only open a song if the URL names one.
+    filterSongComments();
+    document.querySelectorAll("#comments-playlist .cm-list").forEach(function (l) { l.scrollTop = l.scrollHeight; });
+    var m = location.hash.match(/^#comments-song-(\d+)$/);
+    if (m && rowOf(m[1])) {
+      setTarget(m[1]);
+      document.getElementById("comments-section").scrollIntoView({ block: "center" });
     }
   })();
 </script>
@@ -806,7 +856,7 @@
       var sg = document.querySelector("#comments-songs .cm-list");
       if (pl) fmtCount("#comments-playlist .cm-heading", "Playlist comments", pl.querySelectorAll(".cm").length);
       if (sg) {
-        fmtCount("#comments-songs .cm-heading", "Song comments", sg.querySelectorAll(".cm").length);
+        if (window.filterSongComments) window.filterSongComments();
         document.querySelectorAll(".cmt-btn").forEach(function (btn) {
           var id = btn.dataset.openComments.replace("song-", "");
           btn.querySelector("span").textContent =

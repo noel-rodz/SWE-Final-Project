@@ -922,7 +922,7 @@ body.has-player { padding-bottom: 4.5rem; }
 .cm-empty { padding: 1.5rem 0; text-align: center; color: var(--muted); font-size: .88rem; }
 
 .cm { display: flex; gap: .75rem; padding: .7rem 0; }
-.cm + .cm { border-top: 1px solid #2e3248; }
+.cm:not([hidden]) ~ .cm:not([hidden]) { border-top: 1px solid #2e3248; }
 .cm-avatar {
   flex-shrink: 0;
   width: 36px; height: 36px;
@@ -998,5 +998,9 @@ body.has-player { padding-bottom: 4.5rem; }
 }
 
 .cm-error { color: #ff8a86; font-size: .82rem; margin-top: .4rem; }
-/* Each thread scrolls inside its own box
 
+.cm[hidden], .cm-empty[hidden] { display: none; }
+.cm-none { padding: 1.5rem 0; text-align: center; color: var(--muted); font-size: .88rem; }
+.cm-song { display: none; }
+
+.cm-none[hidden] { display: none; }
