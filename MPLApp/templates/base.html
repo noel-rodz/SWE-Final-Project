@@ -9,7 +9,7 @@
 </head>
 <body>
   <nav class="navbar">
-    <a class="brand" href="{% url 'home' %}">MPLApp</a>
+    <a class="brand" href="{% url 'home' %}">MyPlayList</a>
     <div class="links">
       {% with name=request.resolver_match.url_name %}
       <a href="{% url 'home' %}" {% if name == 'home' %}class="active"{% endif %}>Home</a>

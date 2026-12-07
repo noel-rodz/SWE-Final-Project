@@ -873,7 +873,7 @@ body.has-player { padding-bottom: 4.5rem; }
 #spotify-wrap {
   position: fixed;
   right: 1rem;
-  bottom: 5rem;               /* above the now-playing bar */
+  bottom: 27rem;               /* above the now-playing bar */
   width: 352px;
   max-width: calc(100vw - 2rem);
   z-index: 55;
@@ -887,3 +887,116 @@ body.has-player { padding-bottom: 4.5rem; }
 
 /* Volume controls are greyed out while a Spotify song plays. */
 #np-mute:disabled, #np-volume:disabled { opacity: .35; cursor: not-allowed; }
+
+/* ---------- Comments (two open sections side by side) ---------- */
+.cmt-cell { width: 4.5rem; white-space: nowrap; }
+.cmt-btn {
+  background: var(--surface-2);
+  color: #fff;
+  border: 0;
+  border-radius: 999px;
+  padding: .25rem .65rem;
+  font: inherit;
+  font-size: .8rem;
+  cursor: pointer;
+}
+.cmt-btn:hover { background: var(--accent); }
+
+#comments-section { scroll-margin-top: 70px; }
+.cm-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.25rem;
+  align-items: start;
+}
+.cm-columns > div { min-width: 0; }
+.cm-heading { font-size: 1.1rem; margin: 0 0 .6rem; }
+
+.cm-card {
+  background: var(--surface);
+  border-radius: var(--radius);
+  overflow: hidden;
+  border: 1px solid #343954;
+}
+.cm-list { list-style: none; margin: 0; padding: .6rem 1rem; min-height: 120px; max-height: 340px; overflow-y: auto; }
+.cm-empty { padding: 1.5rem 0; text-align: center; color: var(--muted); font-size: .88rem; }
+
+.cm { display: flex; gap: .75rem; padding: .7rem 0; }
+.cm + .cm { border-top: 1px solid #2e3248; }
+.cm-avatar {
+  flex-shrink: 0;
+  width: 36px; height: 36px;
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, var(--accent), var(--accent-soft));
+  color: #fff; font-weight: 800; font-size: .95rem;
+}
+.cm-main { min-width: 0; flex: 1; }
+.cm-meta { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; font-size: .88rem; }
+.cm-song { color: var(--accent-soft); font-size: .8rem; font-weight: 600; }
+.cm-text {
+  margin: .3rem 0 0;
+  background: var(--surface-2);
+  border-radius: 4px 12px 12px 12px;
+  padding: .5rem .8rem;
+  font-size: .92rem;
+  overflow-wrap: anywhere;
+  display: inline-block;
+  max-width: 100%;
+}
+.cm-del { margin: 0 0 0 auto; }
+.cm-del button { background: none; border: 0; cursor: pointer; opacity: .5; }
+.cm-del button:hover { opacity: 1; }
+
+.cd-time {
+  background: rgba(169, 139, 220, .18);
+  color: var(--accent-soft);
+  border: 0;
+  border-radius: 999px;
+  padding: .1rem .6rem;
+  font: inherit;
+  font-size: .75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.cd-time:hover { background: var(--accent); color: #fff; }
+
+.cm-form { padding: .8rem 1rem 1rem; border-top: 1px solid #343954; background: #212437; }
+.cm-target { font-size: .8rem; color: var(--muted); margin-bottom: .5rem; }
+.cm-target strong { color: #fff; }
+.cm-box {
+  background: var(--surface-2);
+  border: 2px solid transparent;
+  border-radius: 12px;
+  transition: border-color .15s;
+}
+.cm-box:focus-within { border-color: var(--accent-soft); }
+.cm-box textarea {
+  display: block;
+  width: 100%;
+  min-height: 64px;
+  resize: vertical;
+  background: transparent;
+  color: #fff;
+  border: 0;
+  outline: none;
+  padding: .75rem .9rem .3rem;
+  font: inherit;
+  font-size: .93rem;
+}
+.cm-box textarea::placeholder { color: var(--muted); }
+.cm-foot { display: flex; align-items: center; gap: .75rem; padding: .4rem .6rem .6rem .9rem; }
+.cm-attach { display: flex; align-items: center; gap: .4rem; font-size: .78rem; color: var(--muted); margin-right: auto; }
+.cd-attach-box { accent-color: var(--accent); }
+.cm-count { font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cm-foot:not(:has(.cm-attach)) .cm-count { margin-left: auto; }
+.cm-login { margin: 0; padding: .9rem 1rem; border-top: 1px solid #343954; color: var(--muted); font-size: .88rem; }
+.cm-error { color: #ff8a86; font-size: .82rem; margin-top: .4rem; }
+
+@media (max-width: 860px) {
+  .cm-columns { grid-template-columns: 1fr; }
+}
+
+.cm-error { color: #ff8a86; font-size: .82rem; margin-top: .4rem; }
+/* Each thread scrolls inside its own box
+

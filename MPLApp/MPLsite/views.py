@@ -1,9 +1,11 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Avg, Count, F, Q
 import json
 from urllib.parse import urlencode
+from django.utils.http import url_has_allowed_host_and_scheme
 
 from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -12,11 +14,86 @@ from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from .forms import PlaylistForm, SongForm
-from .models import Playlist, Rating, Song
+from .models import Comment, Playlist, Rating, Song
 from .uploads import delete_file, delete_replaced_files
 
 # views
 
+MAX_COMMENT = 500
+
+
+def _safe_next(request, fallback):
+    nxt = request.POST.get("next", "")
+    if nxt and url_has_allowed_host_and_scheme(
+        nxt, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        return nxt
+    return fallback
+
+def _is_ajax(request):
+    return request.headers.get("x-requested-with") == "XMLHttpRequest"
+
+@login_required
+@require_POST
+def comment_add(request, pk):
+    playlist = get_object_or_404(Playlist, pk=pk)
+    # Private playlists can be commented on by people who have the share link.
+    has_link = request.POST.get("share_id") == str(playlist.share_id)
+    if not (playlist.can_view(request.user) or has_link):
+        raise Http404
+
+    song = None
+    song_id = request.POST.get("song", "")
+    if song_id:
+        if not song_id.isdigit():
+            raise Http404
+        song = get_object_or_404(Song, pk=song_id, playlist=playlist)
+
+    anchor = f"#comments-song-{song.pk}" if song else "#comments-playlist"
+    back = _safe_next(request, playlist.get_absolute_url()) + anchor
+
+    text = request.POST.get("text", "").strip()[:MAX_COMMENT]
+    if not text:
+        if _is_ajax(request):
+            return JsonResponse({"error": "Write something before posting."}, status=400)
+        messages.error(request, "Write something before posting.")
+        return redirect(back)
+
+    timestamp = None
+    raw = request.POST.get("timestamp", "")
+    if song and raw.isascii() and raw.isdigit():
+        timestamp = min(int(raw), 24 * 3600)
+
+    comment = Comment.objects.create(
+        playlist=playlist, song=song, user=request.user, text=text, timestamp=timestamp
+    )
+
+    if _is_ajax(request):
+        return JsonResponse({
+            "id": comment.pk,
+            "username": request.user.username,
+            "text": comment.text,
+            "timestamp": comment.timestamp,
+            "timestamp_label": comment.timestamp_label,
+            "song_id": song.pk if song else None,
+            "song_title": song.title if song else "",
+            "delete_url": reverse("comment_delete", args=[comment.pk]),
+        })
+    return redirect(back)
+
+
+@login_required
+@require_POST
+def comment_delete(request, pk):
+    comment = get_object_or_404(Comment.objects.select_related("playlist"), pk=pk)
+    if request.user != comment.user and request.user != comment.playlist.owner:
+        raise PermissionDenied
+    anchor = f"#comments-song-{comment.song_id}" if comment.song_id else "#comments-playlist"
+    back = _safe_next(request, comment.playlist.get_absolute_url()) + anchor
+    comment.delete()
+    if _is_ajax(request):
+        return JsonResponse({"ok": True})
+    return redirect(back)
 
 def _genre_image_urls():
     """{genre: static URL} for the cover preview on the playlist form."""

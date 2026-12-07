@@ -112,6 +112,16 @@ class Playlist(models.Model):
         avg = self.ratings.aggregate(avg=Avg("stars"))["avg"]
         return round(avg, 1) if avg is not None else None
 
+    @property
+    def playlist_comments(self):
+        """Comments on the playlist itself (not on a specific song)."""
+        return self.comments.filter(song__isnull=True).select_related("user")
+
+    @property
+    def song_comments(self):
+        """Comments on any song in this playlist, oldest first."""
+        return self.comments.filter(song__isnull=False).select_related("user", "song")
+
     def can_view(self, user):
         return self.is_public or self.owner == user
 
@@ -205,3 +215,27 @@ class Rating(models.Model):
 
     def __str__(self):
         return f"{self.user} rated {self.playlist}: {self.stars}"
+
+class Comment(models.Model):
+    """A comment on a playlist (song is empty) or on one of its songs."""
+
+    playlist = models.ForeignKey(Playlist, on_delete=models.CASCADE, related_name="comments")
+    song = models.ForeignKey(Song, on_delete=models.CASCADE, null=True, blank=True, related_name="comments")
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="comments")
+    text = models.TextField(max_length=500)
+    # Seconds into the song when the comment was written (song comments only, optional).
+    timestamp = models.PositiveIntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    @property
+    def timestamp_label(self):
+        if self.timestamp is None:
+            return ""
+        m, s = divmod(self.timestamp, 60)
+        return f"{m}:{s:02d}"
+
+    def __str__(self):
+        return f"{self.user}: {self.text[:30]}"

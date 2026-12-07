@@ -18,4 +18,6 @@ urlpatterns = [
     path("songs/<int:song_id>/add-to-playlist/", views.song_add_to_playlist, name="song_add_to_playlist"),
     path("playlists/<int:pk>/songs/reorder/", views.songs_reorder, name="songs_reorder"),
     path("share/<uuid:share_id>/", views.playlist_share, name="playlist_share"),
+    path("playlists/<int:pk>/comments/add/", views.comment_add, name="comment_add"),
+    path("comments/<int:pk>/delete/", views.comment_delete, name="comment_delete"),
 ]

@@ -44,7 +44,7 @@
       <thead>
         <tr>
           {% if is_owner %}<th></th>{% endif %}
-          <th>#</th><th>Title</th><th>Artist</th><th>Listen</th>
+          <th>#</th><th>Title</th><th>Artist</th><th>Listen</th><th> </th>
           {% if is_owner %}<th></th>{% endif %}
         </tr>
       </thead>
@@ -82,6 +82,11 @@
                 <span class="muted">—</span>
               {% endif %}
             </td>
+            <td class="cmt-cell">
+              <button type="button" class="cmt-btn" data-open-comments="song-{{ song.pk }}" aria-label="Comments on {{ song.title }}">
+                💬 <span>{{ song.comments.count }}</span>
+              </button>
+            </td>
             {% if is_owner %}
               <td class="actions">
                 <div class="btn-row" style="justify-content:flex-end">
@@ -100,6 +105,119 @@
       {% if is_owner %}<br><br><a class="btn" href="{% url 'song_add' playlist.pk %}">Add the first song</a>{% endif %}
     </div>
   {% endif %}
+</section>
+
+<section class="section" id="comments-section">
+  <div class="cm-columns">
+
+    <!-- Left: playlist comments -->
+    <div id="comments-playlist">
+      <h2 class="cm-heading">Playlist comments ({{ playlist.playlist_comments.count }})</h2>
+      <div class="cm-card">
+        <ul class="cm-list">
+          {% for c in playlist.playlist_comments %}
+            <li class="cm" data-song-id="{{ c.song_id }}">
+              <span class="cm-avatar">{{ c.user.username|slice:":1"|upper }}</span>
+              <div class="cm-main">
+                <div class="cm-meta">
+                  <strong>{{ c.user.username }}</strong>
+                  <span class="muted small">{{ c.created_at|timesince }} ago</span>
+                  {% if user == c.user or is_owner %}
+                    <form method="post" action="{% url 'comment_delete' c.pk %}" class="cm-del">
+                      {% csrf_token %}
+                      <input type="hidden" name="next" value="{{ request.path }}">
+                      <button type="submit" aria-label="Delete comment" title="Delete">🗑</button>
+                    </form>
+                  {% endif %}
+                </div>
+                <p class="cm-text">{{ c.text|linebreaksbr }}</p>
+              </div>
+            </li>
+          {% empty %}
+            <li class="cm-empty">No comments yet. Be the first!</li>
+          {% endfor %}
+        </ul>
+
+        {% if user.is_authenticated %}
+          <form method="post" action="{% url 'comment_add' playlist.pk %}" class="cm-form">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.path }}">
+            <input type="hidden" name="share_id" value="{{ playlist.share_id }}">
+            <div class="cm-box">
+              <textarea name="text" maxlength="500" required placeholder="Say something about this playlist…"></textarea>
+              <div class="cm-foot">
+                <span class="cm-count">0/500</span>
+                <button class="btn btn-sm" type="submit">Post</button>
+              </div>
+            </div>
+          </form>
+        {% else %}
+          <p class="cm-login"><a href="{% url 'login' %}?next={{ request.path|urlencode }}">Log in</a> to comment.</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Right: song comments -->
+    <div id="comments-songs">
+      <h2 class="cm-heading">Song comments ({{ playlist.song_comments.count }})</h2>
+      <div class="cm-card">
+        <ul class="cm-list">
+          {% for c in playlist.song_comments %}
+            <li class="cm">
+              <span class="cm-avatar">{{ c.user.username|slice:":1"|upper }}</span>
+              <div class="cm-main">
+                <div class="cm-meta">
+                  <strong>{{ c.user.username }}</strong>
+                  <span class="cm-song">on {{ c.song.title }}</span>
+                  {% if c.timestamp_label %}
+                    <button type="button" class="cd-time" data-song-id="{{ c.song_id }}" data-seek="{{ c.timestamp }}" title="Jump to this moment">⏱ {{ c.timestamp_label }}</button>
+                  {% endif %}
+                  <span class="muted small">{{ c.created_at|timesince }} ago</span>
+                  {% if user == c.user or is_owner %}
+                    <form method="post" action="{% url 'comment_delete' c.pk %}" class="cm-del">
+                      {% csrf_token %}
+                      <input type="hidden" name="next" value="{{ request.path }}">
+                      <button type="submit" aria-label="Delete comment" title="Delete">🗑</button>
+                    </form>
+                  {% endif %}
+                </div>
+                <p class="cm-text">{{ c.text|linebreaksbr }}</p>
+              </div>
+            </li>
+          {% empty %}
+            <li class="cm-empty">No song comments yet.</li>
+          {% endfor %}
+        </ul>
+
+        {% if songs %}
+          {% if user.is_authenticated %}
+            <form method="post" action="{% url 'comment_add' playlist.pk %}" class="cm-form" id="cm-song-form">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ request.path }}">
+              <input type="hidden" name="share_id" value="{{ playlist.share_id }}">
+              <input type="hidden" name="song" value="">
+              <input type="hidden" name="timestamp" value="">
+              <div class="cm-target">Commenting on: <strong id="cm-target-name"></strong></div>
+              <div class="cm-box">
+                <textarea name="text" maxlength="500" required placeholder="Comment on this song…"></textarea>
+                <div class="cm-foot">
+                  <label class="cm-attach">
+                    <input type="checkbox" class="cd-attach-box" disabled>
+                    <span class="cd-attach-text">Play this song on this page to attach a time</span>
+                  </label>
+                  <span class="cm-count">0/500</span>
+                  <button class="btn btn-sm" type="submit">Post</button>
+                </div>
+              </div>
+            </form>
+          {% else %}
+            <p class="cm-login"><a href="{% url 'login' %}?next={{ request.path|urlencode }}">Log in</a> to comment.</p>
+          {% endif %}
+        {% endif %}
+      </div>
+    </div>
+
+  </div>
 </section>
 
 <section class="section">
@@ -397,6 +515,7 @@
     if (!current || current.kind !== "sp") return;
     var d = e.data || {};
     var dur = (d.duration || 0) / 1000, pos = (d.position || 0) / 1000;
+    window.spPos = pos;
     console.log("Spotify duration (s):", dur);   // temporary, so you can see the real value
 
     // Check once per song: a very short track means Spotify is serving a logged-out preview.
@@ -533,4 +652,313 @@
 </script>
 <!-- Loaded after the script above so onSpotifyIframeApiReady is already defined. -->
 <script src="https://open.spotify.com/embed/iframe-api/v1" async></script>
+
+<script>
+  (function () {
+    var form = document.getElementById("cm-song-form");
+    var targetId = null, lastPlayingId = null;
+    window.spPos = window.spPos || 0;
+
+    function fmt2(s) {
+      s = Math.max(0, Math.floor(s || 0));
+      return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2);
+    }
+    function rowOf(id) { return document.querySelector('tr[data-song-id="' + id + '"]'); }
+    function titleOf(id) {
+      var el = document.querySelector('tr[data-song-id="' + id + '"] .song-title');
+      return el ? el.textContent.trim() : "";
+    }
+
+    // Seconds into the song if THIS song is the one loaded in the player, else null.
+    function liveTime(songId) {
+      if (typeof current === "undefined" || !current || !current.link) return null;
+      var row = current.link.closest("tr");
+      if (!row || row.dataset.songId !== String(songId)) return null;
+      if (current.kind === "sp") return window.spPos || 0;
+      if (playerReady) return player.getCurrentTime() || 0;
+      return null;
+    }
+
+    function refreshAttach() {
+      if (!form || !targetId) return;
+      var box = form.querySelector(".cd-attach-box");
+      var txt = form.querySelector(".cd-attach-text");
+      var snap = form.querySelector("[name=timestamp]").value;
+      var t = snap !== "" ? parseInt(snap, 10) : liveTime(targetId);
+      if (t === null) {
+        box.disabled = true;
+        box.checked = false;
+        txt.textContent = "Play this song on this page to attach a time";
+      } else {
+        if (box.disabled) box.checked = true;
+        box.disabled = false;
+        txt.textContent = "Attach time " + fmt2(t);
+      }
+    }
+
+    function setTarget(id) {
+      targetId = String(id);
+      if (!form) return;
+      form.querySelector("[name=song]").value = targetId;
+      form.querySelector("[name=timestamp]").value = "";
+      document.getElementById("cm-target-name").textContent = titleOf(targetId);
+      refreshAttach();
+    }
+
+    // Scroll the feeds to the newest comment.
+    document.querySelectorAll(".cm-list").forEach(function (l) { l.scrollTop = l.scrollHeight; });
+
+    document.addEventListener("click", function (e) {
+      // 💬 on a song row: aim the song composer at that song and jump to it.
+      var btn = e.target.closest("[data-open-comments]");
+      if (btn) {
+        setTarget(btn.dataset.openComments.replace("song-", ""));
+        document.getElementById("comments-section").scrollIntoView({ behavior: "smooth", block: "center" });
+        if (form) form.querySelector("textarea").focus({ preventScroll: true });
+        return;
+      }
+
+      // ⏱ chip: jump there if that song is playing, otherwise start the song.
+      var chip = e.target.closest(".cd-time");
+      if (chip) {
+        var songId = chip.dataset.songId;
+        if (liveTime(songId) !== null) {
+          var t = parseInt(chip.dataset.seek, 10);
+          if (current.kind === "sp") { if (spController) spController.seek(t); }
+          else if (playerReady) player.seekTo(t, true);
+        } else {
+          var link = document.querySelector('tr[data-song-id="' + songId + '"] .play-link');
+          if (link && !link.dataset.failed) link.click();   // click the time again once it plays
+        }
+      }
+    });
+
+    document.addEventListener("input", function (e) {
+      if (!e.target.matches(".cm-form textarea")) return;
+      e.target.closest(".cm-box").querySelector(".cm-count").textContent = e.target.value.length + "/500";
+
+      if (form && e.target.closest("#cm-song-form")) {
+        // Remember the time when the person STARTS typing, not when they press Post.
+        var field = form.querySelector("[name=timestamp]");
+        if (e.target.value === "") field.value = "";
+        else if (field.value === "") {
+          var t = liveTime(targetId);
+          if (t !== null) field.value = Math.floor(t);
+        }
+        refreshAttach();
+      }
+    });
+
+    document.addEventListener("submit", function (e) {
+      if (e.target !== form) return;
+      var field = form.querySelector("[name=timestamp]");
+      var box = form.querySelector(".cd-attach-box");
+      if (box.disabled || !box.checked) field.value = "";
+      else if (field.value === "") {
+        var t = liveTime(targetId);
+        field.value = t === null ? "" : Math.floor(t);
+      }
+    });
+
+    // Follow the song that is playing, but never switch while someone is typing.
+    setInterval(function () {
+      if (!form) return;
+      var playingId = null;
+      if (typeof current !== "undefined" && current && current.link) {
+        var row = current.link.closest("tr");
+        playingId = row ? row.dataset.songId : null;
+      }
+      if (playingId && playingId !== lastPlayingId) {
+        lastPlayingId = playingId;
+        if (form.querySelector("textarea").value === "") setTarget(playingId);
+      }
+      refreshAttach();
+    }, 500);
+
+    // Start on the first song, or the one named in the URL after posting.
+    if (form) {
+      var first = document.querySelector("tbody tr[data-song-id]");
+      var m = location.hash.match(/^#comments-song-(\d+)$/);
+      if (m && rowOf(m[1])) {
+        setTarget(m[1]);
+        document.getElementById("comments-section").scrollIntoView({ block: "center" });
+      } else if (first) {
+        setTarget(first.dataset.songId);
+      }
+    }
+  })();
+</script>
+
+<script>
+  (function () {
+    function csrfToken() {
+      return document.querySelector("[name=csrfmiddlewaretoken]").value;
+    }
+
+    function fmtCount(sel, label, n) {
+      var h = document.querySelector(sel);
+      if (h) h.textContent = label + " (" + n + ")";
+    }
+
+    // Refresh the two headings and every row's 💬 count from what's on the page.
+    function updateCounts() {
+      var pl = document.querySelector("#comments-playlist .cm-list");
+      var sg = document.querySelector("#comments-songs .cm-list");
+      if (pl) fmtCount("#comments-playlist .cm-heading", "Playlist comments", pl.querySelectorAll(".cm").length);
+      if (sg) {
+        fmtCount("#comments-songs .cm-heading", "Song comments", sg.querySelectorAll(".cm").length);
+        document.querySelectorAll(".cmt-btn").forEach(function (btn) {
+          var id = btn.dataset.openComments.replace("song-", "");
+          btn.querySelector("span").textContent =
+            sg.querySelectorAll('.cm[data-song-id="' + id + '"]').length;
+        });
+      }
+    }
+
+    function syncEmpty(list, text) {
+      var hasComments = list.querySelector(".cm");
+      var empty = list.querySelector(".cm-empty");
+      if (hasComments && empty) empty.remove();
+      if (!hasComments && !empty) {
+        var li = document.createElement("li");
+        li.className = "cm-empty";
+        li.textContent = text;
+        list.appendChild(li);
+      }
+    }
+
+    function el(tag, cls, text) {
+      var n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text !== undefined) n.textContent = text;
+      return n;
+    }
+
+    function buildComment(c) {
+      var isSong = c.song_id !== null;
+      var li = el("li", "cm");
+      if (isSong) li.dataset.songId = c.song_id;
+
+      li.appendChild(el("span", "cm-avatar", c.username.charAt(0).toUpperCase()));
+
+      var main = el("div", "cm-main");
+      var meta = el("div", "cm-meta");
+      meta.appendChild(el("strong", "", c.username));
+      if (isSong) meta.appendChild(el("span", "cm-song", "on " + c.song_title));
+      if (c.timestamp_label) {
+        var chip = el("button", "cd-time", "⏱ " + c.timestamp_label);
+        chip.type = "button";
+        chip.dataset.songId = c.song_id;
+        chip.dataset.seek = c.timestamp;
+        chip.title = "Jump to this moment";
+        meta.appendChild(chip);
+      }
+      meta.appendChild(el("span", "muted small", "just now"));
+
+      var del = el("form", "cm-del");
+      del.method = "post";
+      del.action = c.delete_url;
+      [["csrfmiddlewaretoken", csrfToken()], ["next", location.pathname]].forEach(function (p) {
+        var i = document.createElement("input");
+        i.type = "hidden"; i.name = p[0]; i.value = p[1];
+        del.appendChild(i);
+      });
+      var delBtn = el("button", "", "🗑");
+      delBtn.type = "submit";
+      delBtn.title = "Delete";
+      delBtn.setAttribute("aria-label", "Delete comment");
+      del.appendChild(delBtn);
+      meta.appendChild(del);
+
+      var text = el("p", "cm-text");
+      c.text.split("\n").forEach(function (line, i) {
+        if (i) text.appendChild(document.createElement("br"));
+        text.appendChild(document.createTextNode(line));
+      });
+
+      main.appendChild(meta);
+      main.appendChild(text);
+      li.appendChild(main);
+      return li;
+    }
+
+    function showError(form, msg) {
+      var box = form.querySelector(".cm-error");
+      if (!box) {
+        box = el("div", "cm-error");
+        form.querySelector(".cm-box").after(box);
+      }
+      box.textContent = msg;
+    }
+
+    // Enter posts, Shift+Enter makes a new line.
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+      if (!e.target.matches(".cm-form textarea")) return;
+      e.preventDefault();
+      if (e.target.value.trim()) e.target.form.requestSubmit();
+    });
+
+    // Post / delete in the background so the page (and the music) never reloads.
+    document.addEventListener("submit", function (e) {
+      var form = e.target;
+      var isPost = form.classList.contains("cm-form");
+      var isDelete = form.classList.contains("cm-del");
+      if (!isPost && !isDelete) return;
+      e.preventDefault();
+
+      var data = new FormData(form);
+      var btn = form.querySelector("button[type=submit]");
+      if (btn) btn.disabled = true;
+
+      fetch(form.action, {
+        method: "POST",
+        body: data,
+        headers: { "X-Requested-With": "XMLHttpRequest" },
+        credentials: "same-origin",
+      })
+        .then(function (res) {
+          // Not logged in: Django redirected to the login page.
+          if (res.redirected) { window.location.href = res.url; return null; }
+          return res.json().then(function (json) { return { ok: res.ok, json: json }; });
+        })
+        .then(function (out) {
+          if (!out) return;
+          if (!out.ok) { if (isPost) showError(form, out.json.error || "Couldn't post."); return; }
+
+          if (isDelete) {
+            var li = form.closest(".cm");
+            var list = li.parentNode;
+            li.remove();
+            syncEmpty(list, list.closest("#comments-songs") ? "No song comments yet." : "No comments yet. Be the first!");
+            updateCounts();
+            return;
+          }
+
+          var c = out.json;
+          var list = c.song_id !== null
+            ? document.querySelector("#comments-songs .cm-list")
+            : document.querySelector("#comments-playlist .cm-list");
+          list.appendChild(buildComment(c));
+          syncEmpty(list, "");
+          list.scrollTop = list.scrollHeight;
+          updateCounts();
+
+          // Reset the composer.
+          var ta = form.querySelector("textarea");
+          ta.value = "";
+          form.querySelector(".cm-count").textContent = "0/500";
+          var stamp = form.querySelector("[name=timestamp]");
+          if (stamp) stamp.value = "";
+          var err = form.querySelector(".cm-error");
+          if (err) err.remove();
+          ta.focus();
+        })
+        .catch(function () {
+          if (isPost) showError(form, "Couldn't post. Check your connection and try again.");
+        })
+        .then(function () { if (btn) btn.disabled = false; });
+    });
+  })();
+</script>
 {% endblock %}
