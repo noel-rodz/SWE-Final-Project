@@ -1004,3 +1004,17 @@ body.has-player { padding-bottom: 4.5rem; }
 .cm-song { display: none; }
 
 .cm-none[hidden] { display: none; }
+
+.cm-target { display: flex; align-items: center; gap: .6rem; margin-bottom: .6rem; font-size: .8rem; color: var(--muted); }
+.cm-target select {
+  flex: 1;
+  min-width: 0;
+  background: var(--input);
+  color: #1c1c25;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  padding: .35rem .5rem;
+  font: inherit;
+  font-size: .85rem;
+}
+.cm-target select:focus { outline: none; border-color: var(--accent-soft); }

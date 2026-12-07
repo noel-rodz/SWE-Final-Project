@@ -197,7 +197,15 @@
               <input type="hidden" name="share_id" value="{{ playlist.share_id }}">
               <input type="hidden" name="song" value="">
               <input type="hidden" name="timestamp" value="">
-              <div class="cm-target">Commenting on: <strong id="cm-target-name"></strong></div>
+              <div class="cm-target">
+                <label for="cm-song-select">Commenting on</label>
+                <select id="cm-song-select" required>
+                  <option value="">Choose a song…</option>
+                  {% for song in songs %}
+                    <option value="{{ song.pk }}">{{ song.title }} — {{ song.artist }}</option>
+                  {% endfor %}
+                </select>
+              </div>
               <div class="cm-box">
                 <textarea name="text" maxlength="500" required placeholder="Comment on this song…"></textarea>
                 <div class="cm-foot">
@@ -364,7 +372,8 @@
   }
   function showSpotifyNotice() {
     noticeText.textContent =
-      "You need to be logged into Spotify on your browser to hear the full song. Otherwise only a preview plays.";
+      "“" + songTitle + "” can’t be played here because its owner has disabled embedding on other sites, so we skipped it. " +
+      "Click “↗ Open link” on that song to listen on the original site.";
     notice.hidden = false;
     clearTimeout(noticeTimer);
     noticeTimer = setTimeout(function () { notice.hidden = true; }, 12000);
@@ -514,10 +523,11 @@
           current.link.textContent = "↗ Open link";
           current.link.title = "This song can't be played here. Click to open it on the original site.";
           var failedLink = current.link;
-          showNotice(titleCell ? titleCell.textContent.trim() : "This song");
+          var failedTitle = titleCell ? titleCell.textContent.trim() : "This song";
           current = null;
           hideBar();
-          playNextAfter(failedLink);
+          playNextAfter(failedLink);       // starts the next song (this hides any old notice)
+          showNotice(failedTitle);         // show ours afterward so it stays visible
         },
       },
     });
@@ -679,6 +689,7 @@
 <script>
   (function () {
     var form = document.getElementById("cm-song-form");
+    var select = document.getElementById("cm-song-select");
     var targetId = null, lastPlayingId = null;
     window.spPos = window.spPos || 0;
 
@@ -703,9 +714,15 @@
     }
 
     function refreshAttach() {
-      if (!form || !targetId) return;
+      if (!form) return;
       var box = form.querySelector(".cd-attach-box");
       var txt = form.querySelector(".cd-attach-text");
+      if (!targetId) {
+        box.disabled = true;
+        box.checked = false;
+        txt.textContent = "Choose a song to comment on";
+        return;
+      }
       var snap = form.querySelector("[name=timestamp]").value;
       var t = snap !== "" ? parseInt(snap, 10) : liveTime(targetId);
       if (t === null) {
@@ -745,21 +762,22 @@
 
       var h = document.querySelector("#comments-songs .cm-heading");
       if (h) h.textContent = targetId ? "Song comments (" + shown + ")" : "Song comments";
-      if (form) form.hidden = !targetId;     // composer appears once a song is chosen
       if (shown) list.scrollTop = list.scrollHeight;
     }
     window.filterSongComments = filterSongComments;
 
     function setTarget(id) {
-      targetId = String(id);
+      targetId = id ? String(id) : null;
       if (form) {
-        form.querySelector("[name=song]").value = targetId;
+        form.querySelector("[name=song]").value = targetId || "";
         form.querySelector("[name=timestamp]").value = "";
-        document.getElementById("cm-target-name").textContent = titleOf(targetId);
+        if (select) select.value = targetId || "";
       }
       filterSongComments();
       refreshAttach();
     }
+
+    if (select) select.addEventListener("change", function () { setTarget(select.value); });
 
     document.addEventListener("click", function (e) {
       // 💬 on a song row: show that song's comments and jump to them.
