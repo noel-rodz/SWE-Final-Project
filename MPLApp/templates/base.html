@@ -6,71 +6,458 @@
   <title>{% block title %}MPLApp - Music Playlists{% endblock %}</title>
   <link rel="icon" type="image/svg+xml" href="{% static 'img/favicon.svg' %}">
   <link rel="stylesheet" href="{% static 'css/style.css' %}">
+  <script type="module" src="https://cdn.jsdelivr.net/npm/@hotwired/turbo@8.0.12/dist/turbo.es2017-esm.min.js"></script>
 </head>
 <body>
-  <nav class="navbar">
-    <a class="brand" href="{% url 'home' %}">MyPlayList</a>
-    <div class="links">
-      {% with name=request.resolver_match.url_name %}
-      <a href="{% url 'home' %}" {% if name == 'home' %}class="active"{% endif %}>Home</a>
-      {% if user.is_authenticated %}
-        <a href="{% url 'my_playlists' %}" {% if name == 'my_playlists' %}class="active"{% endif %}>My Playlists</a>
-        <a href="{% url 'profile' %}" {% if name == 'profile' or name == 'profile_edit' %}class="active"{% endif %}>My Profile</a>
-        <form method="post" action="{% url 'logout' %}">
-          {% csrf_token %}
-          <button type="submit">Log Out</button>
-        </form>
-      {% else %}
-        <a href="{% url 'login' %}" {% if name == 'login' %}class="active"{% endif %}>Log In</a>
-        <a href="{% url 'signup' %}" {% if name == 'signup' %}class="active"{% endif %}>Sign Up</a>
-      {% endif %}
-      {% endwith %}
-    </div>
-  </nav>
+  <!-- Persistent player: outside the frame, so it is never touched -->
+  <div id="player-wrap"><div id="player"></div></div>
+  <div id="spotify-wrap"><div id="spotify-embed"></div></div>
 
-  {% block full_width %}{% endblock %}
+  <div id="now-playing" hidden>
+    <button type="button" id="np-toggle" aria-label="Play or pause">⏸</button>
+    <span id="np-title"></span>
+    <span id="np-time" class="np-time">0:00</span>
+    <input type="range" id="np-seek" min="0" max="100" value="0" step="0.1" aria-label="Seek">
+    <span id="np-duration" class="np-time">0:00</span>
+    <button type="button" id="np-mute" aria-label="Mute">🔊</button>
+    <input type="range" id="np-volume" min="0" max="100" value="100" step="1" aria-label="Volume">
+  </div>
 
-  <main class="container">
-    {% if messages %}
-      <ul class="messages">
-        {% for message in messages %}
-          <li class="{{ message.tags }}">{{ message }}</li>
-        {% endfor %}
-      </ul>
-    {% endif %}
+  <div id="embed-notice" role="status" hidden>
+    <span id="embed-notice-text"></span>
+    <button type="button" id="embed-notice-close" aria-label="Dismiss">✕</button>
+  </div>
 
-    {% block content %}{% endblock %}
-  </main>
-
-  <script>
-    // Photo pickers: show a preview of the chosen file before saving.
-    document.querySelectorAll("[data-image-field]").forEach(function (box) {
-      const input = box.querySelector("[data-file]");
-      const preview = box.querySelector("[data-preview]");
-      const clear = box.querySelector("[data-clear]");
-      const name = box.querySelector("[data-filename]");
-      const original = preview.innerHTML;
-      input.addEventListener("change", function () {
-        const file = input.files[0];
-        if (!file) return;
-        if (clear) clear.checked = false;  // choosing a new photo cancels "Remove"
-        preview.innerHTML = "";
-        const img = document.createElement("img");
-        img.src = URL.createObjectURL(file);
-        img.alt = "";
-        preview.appendChild(img);
-        name.textContent = file.name;
+  <!-- Helpers script -->
+  <script data-turbo-eval="false">
+    function initImagePickers() {
+      document.querySelectorAll("[data-image-field]").forEach(function (box) {
+        const input = box.querySelector("[data-file]");
+        const preview = box.querySelector("[data-preview]");
+        const clear = box.querySelector("[data-clear]");
+        const name = box.querySelector("[data-filename]");
+        const original = preview.innerHTML;
+        input.addEventListener("change", function () {
+          const file = input.files[0];
+          if (!file) return;
+          if (clear) clear.checked = false;
+          preview.innerHTML = "";
+          const img = document.createElement("img");
+          img.src = URL.createObjectURL(file);
+          img.alt = "";
+          preview.appendChild(img);
+          name.textContent = file.name;
+        });
+        if (clear) clear.addEventListener("change", function () {
+          if (clear.checked) {
+            input.value = "";
+            preview.innerHTML = '<span class="placeholder">Photo will be removed</span>';
+          } else {
+            preview.innerHTML = original;
+          }
+        });
       });
-      if (clear) clear.addEventListener("change", function () {
-        if (clear.checked) {
-          input.value = "";
-          preview.innerHTML = '<span class="placeholder">Photo will be removed</span>';
-        } else {
-          preview.innerHTML = original;
-        }
+    }
+    document.addEventListener("DOMContentLoaded", initImagePickers);
+    document.addEventListener("turbo:frame-load", initImagePickers);
+
+    // Listeners/timers that are removed when the frame content is swapped.
+    (function () {
+      var cleanups = [];
+      window.pageDoc = function (type, fn) {
+        document.addEventListener(type, fn);
+        cleanups.push(function () { document.removeEventListener(type, fn); });
+      };
+      window.pageInterval = function (fn, ms) {
+        var id = setInterval(fn, ms);
+        cleanups.push(function () { clearInterval(id); });
+      };
+      document.addEventListener("turbo:before-frame-render", function () {
+        cleanups.forEach(function (f) { f(); });
+        cleanups = [];
       });
-    });
+    })();
   </script>
-  {% block scripts %}{% endblock %}
+
+  <script src="https://www.youtube.com/iframe_api" data-turbo-eval="false"></script>
+
+  <!-- Player script -->
+  <script data-turbo-eval="false">
+    var player, playerReady = false, pending = null, current = null, queue = [];
+    var spApi = null, spController = null, spCreating = false, spPending = null;
+    var ticker = null, seeking = false;
+
+    var bar = document.getElementById("now-playing");
+    var toggleBtn = document.getElementById("np-toggle");
+    var npTitle = document.getElementById("np-title");
+    var seek = document.getElementById("np-seek");
+    var timeEl = document.getElementById("np-time");
+    var durEl = document.getElementById("np-duration");
+    var muteBtn = document.getElementById("np-mute");
+    var volEl = document.getElementById("np-volume");
+    var spWrap = document.getElementById("spotify-wrap");
+    var notice = document.getElementById("embed-notice");
+    var noticeText = document.getElementById("embed-notice-text");
+    var noticeTimer = null;
+
+    function itemFromLink(link) {
+      var row = link.closest("tr");
+      var t = row.querySelector(".song-title"), a = row.querySelector("td.muted");
+      return {
+        kind: link.dataset.spotifyUri ? "sp" : "yt",
+        videoId: link.dataset.videoId || null,
+        playlistId: link.dataset.videoId ? null : (link.dataset.playlistId || null),
+        uri: link.dataset.spotifyUri || null,
+        songId: row.dataset.songId,
+        title: t ? t.textContent.trim() : "Now playing",
+        artist: a ? a.textContent.trim() : "",
+        failed: !!link.dataset.failed
+      };
+    }
+    function linkFor(item) {
+      return item ? document.querySelector('tr[data-song-id="' + item.songId + '"] .play-link') : null;
+    }
+    function markFailed(item) {
+      item.failed = true;
+      var l = linkFor(item);
+      if (l) {
+        l.dataset.failed = "1";
+        l.textContent = "↗ Open link";
+        l.title = "This song can't be played here. Click to open it on the original site.";
+      }
+    }
+    function resetLabel(item) {
+      var l = linkFor(item);
+      if (l && !item.failed) l.textContent = "▶ Play";
+    }
+    function syncLabels() {
+      queue.forEach(function (q) { if (q.failed) markFailed(q); });
+      if (current) {
+        var l = linkFor(current);
+        if (l) l.textContent = current.playing ? "⏸ Pause" : "▶ Play";
+      }
+    }
+
+    function showNotice(songTitle) {
+      noticeText.textContent =
+        "“" + songTitle + "” can’t be played here because its owner has disabled embedding on other sites, so we skipped it. " +
+        "Click “↗ Open link” on that song to listen on the original site.";
+      notice.hidden = false;
+      clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(function () { notice.hidden = true; }, 10000);
+    }
+    function showSpotifyNotice() {
+      noticeText.textContent =
+        "You need to be logged into Spotify on your browser to hear the full song. Otherwise only a preview plays.";
+      notice.hidden = false;
+      clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(function () { notice.hidden = true; }, 12000);
+    }
+    document.getElementById("embed-notice-close").addEventListener("click", function () {
+      notice.hidden = true;
+    });
+
+    var volume = 100, muted = false;
+    try {
+      var saved = localStorage.getItem("mpl-volume");
+      if (saved !== null) volume = Math.min(100, Math.max(0, parseInt(saved, 10) || 0));
+      muted = localStorage.getItem("mpl-muted") === "1";
+    } catch (err) {}
+    volEl.value = volume;
+
+    function saveVolume() {
+      try { localStorage.setItem("mpl-volume", volume); localStorage.setItem("mpl-muted", muted ? "1" : "0"); } catch (err) {}
+    }
+    function updateVolIcon() {
+      muteBtn.textContent = (muted || volume === 0) ? "🔇" : (volume < 50 ? "🔉" : "🔊");
+    }
+    function applyVolume() {
+      updateVolIcon();
+      if (!playerReady) return;
+      player.setVolume(volume);
+      if (muted || volume === 0) player.mute(); else player.unMute();
+    }
+    function updateVolEnabled() {
+      var off = !!(current && current.kind === "sp");
+      volEl.disabled = off;
+      muteBtn.disabled = off;
+      var tip = off ? "Spotify songs use your device or browser volume" : "";
+      volEl.title = tip;
+      muteBtn.title = tip;
+    }
+    volEl.addEventListener("input", function () {
+      volume = parseInt(volEl.value, 10);
+      if (volume > 0) muted = false;
+      applyVolume();
+      saveVolume();
+    });
+    muteBtn.addEventListener("click", function () {
+      muted = !muted;
+      if (!muted && volume === 0) { volume = 50; volEl.value = 50; }
+      applyVolume();
+      saveVolume();
+    });
+    updateVolIcon();
+
+    function fmt(s) {
+      s = Math.max(0, Math.floor(s || 0));
+      var m = Math.floor(s / 60), sec = s % 60;
+      return m + ":" + (sec < 10 ? "0" : "") + sec;
+    }
+    function tick() {
+      if (!playerReady || seeking || !current || current.kind !== "yt") return;
+      var t = player.getCurrentTime() || 0;
+      var d = player.getDuration() || 0;
+      seek.max = d || 100;
+      seek.value = t;
+      timeEl.textContent = fmt(t);
+      durEl.textContent = fmt(d);
+    }
+    function startTicker() { if (!ticker) ticker = setInterval(tick, 250); }
+    function stopTicker() { clearInterval(ticker); ticker = null; }
+
+    function setPlaying(isPlaying) {
+      if (!current) return;
+      current.playing = isPlaying;
+      var l = linkFor(current);
+      if (l) l.textContent = isPlaying ? "⏸ Pause" : "▶ Play";
+      toggleBtn.textContent = isPlaying ? "⏸" : "▶";
+    }
+    function showSpotify(on) { spWrap.classList.toggle("active", on); }
+    function hideBar() {
+      stopTicker();
+      bar.hidden = true;
+      showSpotify(false);
+      updateVolEnabled();
+      document.body.classList.remove("has-player");
+    }
+
+    function playNextFrom(item) {
+      for (var j = queue.indexOf(item) + 1; j < queue.length; j++) {
+        if (!queue[j].failed) { startItem(queue[j]); return true; }
+      }
+      return false;
+    }
+
+    function startPlayback(item) {
+      if (item.playlistId) player.loadPlaylist({ list: item.playlistId, listType: "playlist" });
+      else player.loadVideoById(item.videoId);
+      player.playVideo();
+    }
+
+    function onYouTubeIframeAPIReady() {
+      player = new YT.Player("player", {
+        width: "356",
+        height: "200",
+        playerVars: { playsinline: 1, origin: window.location.origin },
+        events: {
+          onReady: function () {
+            playerReady = true;
+            applyVolume();
+            if (pending) { startPlayback(pending); pending = null; }
+          },
+          onStateChange: function (e) {
+            if (!current || current.kind !== "yt") return;
+            if (e.data === YT.PlayerState.PLAYING) {
+              applyVolume();
+              setPlaying(true);
+              startTicker();
+            } else if (e.data === YT.PlayerState.PAUSED) {
+              setPlaying(false);
+              stopTicker();
+              tick();
+            } else if (e.data === YT.PlayerState.ENDED) {
+              var done = current;
+              setPlaying(false);
+              current = null;
+              hideBar();
+              playNextFrom(done);
+            }
+          },
+          onError: function (e) {
+            console.log("YT error code:", e.data);
+            if (!current || current.kind !== "yt") return;
+            var bad = current;
+            markFailed(bad);
+            current = null;
+            hideBar();
+            playNextFrom(bad);
+            showNotice(bad.title);
+          },
+        },
+      });
+    }
+
+    function onSpUpdate(e) {
+      if (!current || current.kind !== "sp") return;
+      var d = e.data || {};
+      var dur = (d.duration || 0) / 1000, pos = (d.position || 0) / 1000;
+      window.spPos = pos;
+
+      if (!current.spChecked && dur > 0) {
+        current.spChecked = true;
+        if (dur < 35 && current.uri.indexOf("spotify:track:") === 0) showSpotifyNotice();
+      }
+
+      if (!seeking) {
+        seek.max = dur || 100;
+        seek.value = pos;
+        timeEl.textContent = fmt(pos);
+        durEl.textContent = fmt(dur);
+      }
+
+      if (dur > 0 && d.isPaused && (current.lastPos || 0) >= dur - 2 && (pos === 0 || pos >= dur - 1)) {
+        var done = current;
+        setPlaying(false);
+        current = null;
+        hideBar();
+        playNextFrom(done);
+        return;
+      }
+      current.lastPos = pos;
+      setPlaying(!d.isPaused);
+    }
+
+    function playSpotify(item) {
+      showSpotify(true);
+      if (spController) {
+        spController.loadUri(item.uri);
+        spController.play();
+      } else if (spApi && !spCreating) {
+        spCreating = true;
+        spApi.createController(
+          document.getElementById("spotify-embed"),
+          { width: 352, height: 152, uri: item.uri },
+          function (ctrl) {
+            spController = ctrl;
+            spCreating = false;
+            ctrl.addListener("playback_update", onSpUpdate);
+            ctrl.addListener("ready", function () {
+              if (current && current.kind === "sp") {
+                if (current.uri !== item.uri) ctrl.loadUri(current.uri);
+                ctrl.play();
+              }
+            });
+          }
+        );
+      } else if (!spApi) {
+        spPending = item;
+      }
+    }
+
+    window.onSpotifyIframeApiReady = function (api) {
+      spApi = api;
+      if (spPending) {
+        var p = spPending;
+        spPending = null;
+        if (current === p) playSpotify(p);
+      }
+    };
+
+    function togglePlayback() {
+      if (!current) return;
+      if (current.kind === "sp") {
+        if (spController) spController.togglePlay();
+      } else if (playerReady) {
+        if (player.getPlayerState() === YT.PlayerState.PLAYING) player.pauseVideo();
+        else player.playVideo();
+      }
+    }
+    toggleBtn.addEventListener("click", togglePlayback);
+
+    seek.addEventListener("input", function () {
+      seeking = true;
+      timeEl.textContent = fmt(seek.value);
+    });
+    seek.addEventListener("change", function () {
+      if (current) {
+        var t = parseFloat(seek.value);
+        if (current.kind === "sp" && spController) spController.seek(t);
+        else if (current.kind === "yt" && playerReady) player.seekTo(t, true);
+      }
+      seeking = false;
+    });
+
+    function startItem(item) {
+      notice.hidden = true;
+      if (current && current !== item) {
+        resetLabel(current);
+        if (current.kind === "yt" && item.kind !== "yt" && playerReady) { player.pauseVideo(); stopTicker(); }
+        if (current.kind === "sp" && item.kind !== "sp") { if (spController) spController.pause(); showSpotify(false); }
+      }
+      current = item;
+      npTitle.textContent = item.title + (item.artist ? " — " + item.artist : "");
+      seek.value = 0;
+      timeEl.textContent = "0:00";
+      durEl.textContent = "0:00";
+      setPlaying(true);
+      updateVolEnabled();
+      bar.hidden = false;
+      document.body.classList.add("has-player");
+
+      if (item.kind === "sp") {
+        playSpotify(item);
+      } else {
+        showSpotify(false);
+        if (playerReady) startPlayback(item);
+        else pending = item;
+      }
+    }
+
+    document.addEventListener("click", function (e) {
+      var link = e.target.closest(".play-link");
+      if (!link || link.dataset.failed) return;
+      e.preventDefault();
+
+      var id = link.closest("tr").dataset.songId;
+      if (current && current.songId === id) { togglePlayback(); return; }
+
+      queue = Array.prototype.map.call(document.querySelectorAll(".play-link"), itemFromLink);
+      var item = queue.filter(function (q) { return q.songId === id; })[0];
+      if (item) startItem(item);
+    });
+
+    document.addEventListener("turbo:frame-load", syncLabels);
+  </script>
+  <script src="https://open.spotify.com/embed/iframe-api/v1" async data-turbo-eval="false"></script>
+
+  <!-- Everything below is swapped when you navigate; everything above stays -->
+  <turbo-frame id="page" data-turbo-action="advance">
+    <nav class="navbar">
+      <a class="brand" href="{% url 'home' %}">MyPlayList</a>
+      <div class="links">
+        {% with name=request.resolver_match.url_name %}
+        <a href="{% url 'home' %}" {% if name == 'home' %}class="active"{% endif %}>Home</a>
+        {% if user.is_authenticated %}
+          <a href="{% url 'my_playlists' %}" {% if name == 'my_playlists' %}class="active"{% endif %}>My Playlists</a>
+          <a href="{% url 'profile' %}" {% if name == 'profile' or name == 'profile_edit' %}class="active"{% endif %}>My Profile</a>
+          <form method="post" action="{% url 'logout' %}" data-turbo="false">
+            {% csrf_token %}
+            <button type="submit">Log Out</button>
+          </form>
+        {% else %}
+          <a href="{% url 'login' %}" {% if name == 'login' %}class="active"{% endif %}>Log In</a>
+          <a href="{% url 'signup' %}" {% if name == 'signup' %}class="active"{% endif %}>Sign Up</a>
+        {% endif %}
+        {% endwith %}
+      </div>
+    </nav>
+
+    {% block full_width %}{% endblock %}
+
+    <main class="container">
+      {% if messages %}
+        <ul class="messages">
+          {% for message in messages %}
+            <li class="{{ message.tags }}">{{ message }}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+
+      {% block content %}{% endblock %}
+    </main>
+
+    {% block scripts %}{% endblock %}
+  </turbo-frame>
 </body>
 </html>

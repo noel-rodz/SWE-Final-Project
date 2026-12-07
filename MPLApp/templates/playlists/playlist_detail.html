@@ -71,13 +71,13 @@
                         <td class="muted">{{ song.artist }}</td>
             <td>
               {% if song.video_id %}
-                <a href="{{ song.url }}" class="play-link" data-video-id="{{ song.video_id }}" target="_blank" rel="noopener noreferrer">▶ Play</a>
+                <a href="{{ song.url }}" class="play-link" data-turbo="false" data-video-id="{{ song.video_id }}" target="_blank" rel="noopener noreferrer">▶ Play</a>
               {% elif song.yt_playlist_id %}
-                <a href="{{ song.url }}" class="play-link" data-playlist-id="{{ song.yt_playlist_id }}" target="_blank" rel="noopener noreferrer">▶ Play</a>
+                <a href="{{ song.url }}" class="play-link" data-turbo="false" data-playlist-id="{{ song.yt_playlist_id }}" target="_blank" rel="noopener noreferrer">▶ Play</a>
               {% elif song.spotify_uri %}
-                <a href="{{ song.url }}" class="play-link" data-spotify-uri="{{ song.spotify_uri }}" target="_blank" rel="noopener noreferrer">▶ Play</a>
+                <a href="{{ song.url }}" class="play-link" data-turbo="false" data-spotify-uri="{{ song.spotify_uri }}" target="_blank" rel="noopener noreferrer">▶ Play</a>
               {% elif song.url %}
-                <a href="{{ song.url }}" target="_blank" rel="noopener noreferrer">▶ Play</a>
+                <a href="{{ song.url }}" data-turbo="false" target="_blank" rel="noopener noreferrer">▶ Play</a>
               {% else %}
                 <span class="muted">—</span>
               {% endif %}
@@ -116,7 +116,7 @@
       <div class="cm-card">
         <ul class="cm-list">
           {% for c in playlist.playlist_comments %}
-            <li class="cm" data-song-id="{{ c.song_id }}">
+            <li class="cm">
               <span class="cm-avatar">{{ c.user.username|slice:":1"|upper }}</span>
               <div class="cm-main">
                 <div class="cm-meta">
@@ -163,7 +163,7 @@
       <div class="cm-card">
         <ul class="cm-list">
           {% for c in playlist.song_comments %}
-            <li class="cm">
+            <li class="cm" data-song-id="{{ c.song_id }}">
               <span class="cm-avatar">{{ c.user.username|slice:":1"|upper }}</span>
               <div class="cm-main">
                 <div class="cm-meta">
@@ -197,7 +197,15 @@
               <input type="hidden" name="share_id" value="{{ playlist.share_id }}">
               <input type="hidden" name="song" value="">
               <input type="hidden" name="timestamp" value="">
-              <div class="cm-target">Commenting on: <strong id="cm-target-name"></strong></div>
+              <div class="cm-target">
+                <label for="cm-song-select">Commenting on</label>
+                <select id="cm-song-select" required>
+                  <option value="">Choose a song…</option>
+                  {% for song in songs %}
+                    <option value="{{ song.pk }}">{{ song.title }} — {{ song.artist }}</option>
+                  {% endfor %}
+                </select>
+              </div>
               <div class="cm-box">
                 <textarea name="text" maxlength="500" required placeholder="Comment on this song…"></textarea>
                 <div class="cm-foot">
@@ -244,23 +252,6 @@
   </div>
 </section>
 
-<div id="player-wrap"><div id="player"></div></div>
-<div id="spotify-wrap"><div id="spotify-embed"></div></div>
-
-<div id="now-playing" hidden>
-  <button type="button" id="np-toggle" aria-label="Play or pause">⏸</button>
-  <span id="np-title"></span>
-  <span id="np-time" class="np-time">0:00</span>
-  <input type="range" id="np-seek" min="0" max="100" value="0" step="0.1" aria-label="Seek">
-  <span id="np-duration" class="np-time">0:00</span>
-  <button type="button" id="np-mute" aria-label="Mute">🔊</button>
-  <input type="range" id="np-volume" min="0" max="100" value="100" step="1" aria-label="Volume">
-</div>
-
-<div id="embed-notice" role="status" hidden>
-  <span id="embed-notice-text"></span>
-  <button type="button" id="embed-notice-close" aria-label="Dismiss">✕</button>
-</div>
 {% endblock %}
 
 {% block scripts %}
@@ -334,328 +325,10 @@
   });
 </script>
 
-<script src="https://www.youtube.com/iframe_api"></script>
-<script>
-  var player, playerReady = false, pending = null, current = null;
-  var spApi = null, spController = null, spCreating = false, spPending = null;
-  var ticker = null, seeking = false;
-
-  var bar = document.getElementById("now-playing");
-  var toggleBtn = document.getElementById("np-toggle");
-  var npTitle = document.getElementById("np-title");
-  var seek = document.getElementById("np-seek");
-  var timeEl = document.getElementById("np-time");
-  var durEl = document.getElementById("np-duration");
-  var muteBtn = document.getElementById("np-mute");
-  var volEl = document.getElementById("np-volume");
-  var spWrap = document.getElementById("spotify-wrap");
-  var notice = document.getElementById("embed-notice");
-  var noticeText = document.getElementById("embed-notice-text");
-  var noticeTimer = null;
-
-  // ---------- Embed-blocked notice ----------
-  function showNotice(songTitle) {
-    noticeText.textContent =
-      "“" + songTitle + "” can’t be played here because its owner has disabled embedding on other sites. " +
-      "Click “↗ Open link” to listen on the original site.";
-    notice.hidden = false;
-    clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(function () { notice.hidden = true; }, 10000);
-  }
-  function showSpotifyNotice() {
-    noticeText.textContent =
-      "You need to be logged into Spotify on your browser to hear the full song. Otherwise only a preview plays.";
-    notice.hidden = false;
-    clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(function () { notice.hidden = true; }, 12000);
-  }
-  document.getElementById("embed-notice-close").addEventListener("click", function () {
-    notice.hidden = true;
-  });
-
-  
-
-  // ---------- Volume (YouTube only) ----------
-  var volume = 100, muted = false;
-  try {
-    var saved = localStorage.getItem("mpl-volume");
-    if (saved !== null) volume = Math.min(100, Math.max(0, parseInt(saved, 10) || 0));
-    muted = localStorage.getItem("mpl-muted") === "1";
-  } catch (err) {}
-  volEl.value = volume;
-
-  function saveVolume() {
-    try { localStorage.setItem("mpl-volume", volume); localStorage.setItem("mpl-muted", muted ? "1" : "0"); } catch (err) {}
-  }
-  function updateVolIcon() {
-    muteBtn.textContent = (muted || volume === 0) ? "🔇" : (volume < 50 ? "🔉" : "🔊");
-  }
-  function applyVolume() {
-    updateVolIcon();
-    if (!playerReady) return;
-    player.setVolume(volume);
-    if (muted || volume === 0) player.mute(); else player.unMute();
-  }
-  // Spotify's embed has no volume API, so grey the controls out for Spotify songs.
-  function updateVolEnabled() {
-    var off = !!(current && current.kind === "sp");
-    volEl.disabled = off;
-    muteBtn.disabled = off;
-    var tip = off ? "Use the volume on the Spotify card or your system volume" : "";
-    volEl.title = tip;
-    muteBtn.title = tip;
-  }
-
-  volEl.addEventListener("input", function () {
-    volume = parseInt(volEl.value, 10);
-    if (volume > 0) muted = false;
-    applyVolume();
-    saveVolume();
-  });
-  muteBtn.addEventListener("click", function () {
-    muted = !muted;
-    if (!muted && volume === 0) { volume = 50; volEl.value = 50; }
-    applyVolume();
-    saveVolume();
-  });
-  updateVolIcon();
-
-  // ---------- Shared helpers ----------
-  function fmt(s) {
-    s = Math.max(0, Math.floor(s || 0));
-    var m = Math.floor(s / 60), sec = s % 60;
-    return m + ":" + (sec < 10 ? "0" : "") + sec;
-  }
-
-  // YouTube only: refresh the slider and times from the player.
-  function tick() {
-    if (!playerReady || seeking || !current || current.kind !== "yt") return;
-    var t = player.getCurrentTime() || 0;
-    var d = player.getDuration() || 0;
-    seek.max = d || 100;
-    seek.value = t;
-    timeEl.textContent = fmt(t);
-    durEl.textContent = fmt(d);
-  }
-  function startTicker() { if (!ticker) ticker = setInterval(tick, 250); }
-  function stopTicker() { clearInterval(ticker); ticker = null; }
-
-  function setPlaying(isPlaying) {
-    if (!current) return;
-    current.link.textContent = isPlaying ? "⏸ Pause" : "▶ Play";
-    toggleBtn.textContent = isPlaying ? "⏸" : "▶";
-  }
-
-  function showSpotify(on) { spWrap.classList.toggle("active", on); }
-
-  function hideBar() {
-    stopTicker();
-    bar.hidden = true;
-    showSpotify(false);
-    updateVolEnabled();
-    document.body.classList.remove("has-player");
-  }
-
-  // ---------- YouTube ----------
-  function startPlayback(item) {
-    if (item.playlistId) {
-      player.loadPlaylist({ list: item.playlistId, listType: "playlist" });
-    } else {
-      player.loadVideoById(item.videoId);
-    }
-    player.playVideo();
-  }
-
-  // Must be global: the YouTube API calls it once it has loaded.
-  function onYouTubeIframeAPIReady() {
-    player = new YT.Player("player", {
-      width: "356",
-      height: "200",
-      playerVars: { playsinline: 1, origin: window.location.origin },
-      events: {
-        onReady: function () {
-          playerReady = true;
-          applyVolume();
-          if (pending) { startPlayback(pending); pending = null; }
-        },
-        onStateChange: function (e) {
-          if (!current || current.kind !== "yt") return;
-          if (e.data === YT.PlayerState.PLAYING) {
-            applyVolume();
-            setPlaying(true);
-            startTicker();
-          } else if (e.data === YT.PlayerState.PAUSED) {
-            setPlaying(false);
-            stopTicker();
-            tick();
-          } else if (e.data === YT.PlayerState.ENDED) {
-            setPlaying(false);
-            current = null;
-            hideBar();
-          }
-        },
-        onError: function (e) {
-          console.log("YT error code:", e.data);
-          if (!current || current.kind !== "yt") return;
-          var row = current.link.closest("tr");
-          var titleCell = row && row.querySelector(".song-title");
-          current.link.dataset.failed = "1";
-          current.link.textContent = "↗ Open link";
-          current.link.title = "This song can't be played here. Click to open it on the original site.";
-          showNotice(titleCell ? titleCell.textContent.trim() : "This song");
-          current = null;
-          hideBar();
-        },
-      },
-    });
-  }
-
-  // ---------- Spotify ----------
-    function onSpUpdate(e) {
-    if (!current || current.kind !== "sp") return;
-    var d = e.data || {};
-    var dur = (d.duration || 0) / 1000, pos = (d.position || 0) / 1000;
-    window.spPos = pos;
-    console.log("Spotify duration (s):", dur);   // temporary, so you can see the real value
-
-    // Check once per song: a very short track means Spotify is serving a logged-out preview.
-    if (!current.spChecked && dur > 0) {
-      current.spChecked = true;
-      if (dur < 35 && current.uri.indexOf("spotify:track:") === 0) {
-        showSpotifyNotice();
-      }
-    }
-
-    if (!seeking) {
-      seek.max = dur || 100;
-      seek.value = pos;
-      timeEl.textContent = fmt(pos);
-      durEl.textContent = fmt(dur);
-    }
-    setPlaying(!d.isPaused);
-  }
-
-  function playSpotify(item) {
-    showSpotify(true);
-    if (spController) {
-      spController.loadUri(item.uri);
-      spController.play();
-    } else if (spApi && !spCreating) {
-      spCreating = true;
-      spApi.createController(
-        document.getElementById("spotify-embed"),
-        { width: 352, height: 152, uri: item.uri },
-        function (ctrl) {
-          spController = ctrl;
-          spCreating = false;
-          ctrl.addListener("playback_update", onSpUpdate);
-          ctrl.addListener("ready", function () {
-            if (current && current.kind === "sp") {
-              if (current.uri !== item.uri) ctrl.loadUri(current.uri);
-              ctrl.play();
-            }
-          });
-        }
-      );
-    } else if (!spApi) {
-      spPending = item;   // API script hasn't loaded yet
-    }
-  }
-
-  // Must be global: the Spotify API calls it once it has loaded.
-  window.onSpotifyIframeApiReady = function (api) {
-    spApi = api;
-    if (spPending) {
-      var p = spPending;
-      spPending = null;
-      if (current === p) playSpotify(p);
-    }
-  };
-
-  // ---------- Shared controls ----------
-  function togglePlayback() {
-    if (!current) return;
-    if (current.kind === "sp") {
-      if (spController) spController.togglePlay();
-    } else if (playerReady) {
-      if (player.getPlayerState() === YT.PlayerState.PLAYING) player.pauseVideo();
-      else player.playVideo();
-    }
-  }
-
-  toggleBtn.addEventListener("click", togglePlayback);
-
-  seek.addEventListener("input", function () {
-    seeking = true;
-    timeEl.textContent = fmt(seek.value);
-  });
-  seek.addEventListener("change", function () {
-    if (current) {
-      var t = parseFloat(seek.value);
-      if (current.kind === "sp" && spController) spController.seek(t);
-      else if (current.kind === "yt" && playerReady) player.seekTo(t, true);
-    }
-    seeking = false;
-  });
-
-  // Play links in the table
-  document.addEventListener("click", function (e) {
-    var link = e.target.closest(".play-link");
-    if (!link || link.dataset.failed) return;
-    e.preventDefault();
-
-    // Same song clicked again: toggle pause/resume
-    if (current && current.link === link) { togglePlayback(); return; }
-     notice.hidden = true;
-
-    var kind = link.dataset.spotifyUri ? "sp" : "yt";
-
-    // Stop whatever else is playing
-    if (current) {
-      current.link.textContent = "▶ Play";
-      if (current.kind === "yt" && kind !== "yt" && playerReady) { player.pauseVideo(); stopTicker(); }
-      if (current.kind === "sp" && kind !== "sp") { if (spController) spController.pause(); showSpotify(false); }
-    }
-
-    var videoId = link.dataset.videoId || null;
-    current = {
-      link: link,
-      kind: kind,
-      videoId: videoId,
-      playlistId: videoId ? null : (link.dataset.playlistId || null),
-      uri: link.dataset.spotifyUri || null,
-    };
-
-    var row = link.closest("tr");
-    var titleCell = row && row.querySelector(".song-title");
-    var artistCell = row && row.querySelector("td.muted");
-    npTitle.textContent = titleCell
-      ? titleCell.textContent.trim() + (artistCell ? " — " + artistCell.textContent.trim() : "")
-      : "Now playing";
-
-    seek.value = 0;
-    timeEl.textContent = "0:00";
-    durEl.textContent = "0:00";
-    setPlaying(true);
-    updateVolEnabled();
-    bar.hidden = false;
-    document.body.classList.add("has-player");
-
-    if (kind === "sp") {
-      playSpotify(current);
-    } else {
-      showSpotify(false);
-      if (playerReady) startPlayback(current);
-      else pending = current;
-    }
-  });
-</script>
-<!-- Loaded after the script above so onSpotifyIframeApiReady is already defined. -->
-<script src="https://open.spotify.com/embed/iframe-api/v1" async></script>
-
 <script>
   (function () {
     var form = document.getElementById("cm-song-form");
+    var select = document.getElementById("cm-song-select");
     var targetId = null, lastPlayingId = null;
     window.spPos = window.spPos || 0;
 
@@ -671,18 +344,22 @@
 
     // Seconds into the song if THIS song is the one loaded in the player, else null.
     function liveTime(songId) {
-      if (typeof current === "undefined" || !current || !current.link) return null;
-      var row = current.link.closest("tr");
-      if (!row || row.dataset.songId !== String(songId)) return null;
+      if (typeof current === "undefined" || !current || String(current.songId) !== String(songId)) return null;
       if (current.kind === "sp") return window.spPos || 0;
       if (playerReady) return player.getCurrentTime() || 0;
       return null;
     }
 
     function refreshAttach() {
-      if (!form || !targetId) return;
+      if (!form) return;
       var box = form.querySelector(".cd-attach-box");
       var txt = form.querySelector(".cd-attach-text");
+      if (!targetId) {
+        box.disabled = true;
+        box.checked = false;
+        txt.textContent = "Choose a song to comment on";
+        return;
+      }
       var snap = form.querySelector("[name=timestamp]").value;
       var t = snap !== "" ? parseInt(snap, 10) : liveTime(targetId);
       if (t === null) {
@@ -696,20 +373,51 @@
       }
     }
 
+    // Show only the selected song's comments. With no song selected, show a prompt instead.
+    function filterSongComments() {
+      var list = document.querySelector("#comments-songs .cm-list");
+      if (!list) return;
+      var shown = 0;
+      list.querySelectorAll(".cm").forEach(function (li) {
+        var match = !!targetId && li.dataset.songId === targetId;
+        li.hidden = !match;
+        if (match) shown++;
+      });
+
+      var old = list.querySelector(".cm-empty");
+      if (old) old.hidden = true;
+
+      var none = list.querySelector(".cm-none");
+      if (!none) {
+        none = document.createElement("li");
+        none.className = "cm-none";
+        list.appendChild(none);
+      }
+      if (!targetId) none.textContent = "Press 💬 on a song, or play one, to see its comments.";
+      else none.textContent = "No comments on this song yet.";
+      none.hidden = !!targetId && shown > 0;
+
+      var h = document.querySelector("#comments-songs .cm-heading");
+      if (h) h.textContent = targetId ? "Song comments (" + shown + ")" : "Song comments";
+      if (shown) list.scrollTop = list.scrollHeight;
+    }
+    window.filterSongComments = filterSongComments;
+
     function setTarget(id) {
-      targetId = String(id);
-      if (!form) return;
-      form.querySelector("[name=song]").value = targetId;
-      form.querySelector("[name=timestamp]").value = "";
-      document.getElementById("cm-target-name").textContent = titleOf(targetId);
+      targetId = id ? String(id) : null;
+      if (form) {
+        form.querySelector("[name=song]").value = targetId || "";
+        form.querySelector("[name=timestamp]").value = "";
+        if (select) select.value = targetId || "";
+      }
+      filterSongComments();
       refreshAttach();
     }
 
-    // Scroll the feeds to the newest comment.
-    document.querySelectorAll(".cm-list").forEach(function (l) { l.scrollTop = l.scrollHeight; });
+    if (select) select.addEventListener("change", function () { setTarget(select.value); });
 
-    document.addEventListener("click", function (e) {
-      // 💬 on a song row: aim the song composer at that song and jump to it.
+    pageDoc("click", function (e) {
+      // 💬 on a song row: show that song's comments and jump to them.
       var btn = e.target.closest("[data-open-comments]");
       if (btn) {
         setTarget(btn.dataset.openComments.replace("song-", ""));
@@ -733,7 +441,7 @@
       }
     });
 
-    document.addEventListener("input", function (e) {
+    pageDoc("input", function (e) {
       if (!e.target.matches(".cm-form textarea")) return;
       e.target.closest(".cm-box").querySelector(".cm-count").textContent = e.target.value.length + "/500";
 
@@ -749,7 +457,7 @@
       }
     });
 
-    document.addEventListener("submit", function (e) {
+    pageDoc("submit", function (e) {
       if (e.target !== form) return;
       var field = form.querySelector("[name=timestamp]");
       var box = form.querySelector(".cd-attach-box");
@@ -761,30 +469,24 @@
     });
 
     // Follow the song that is playing, but never switch while someone is typing.
-    setInterval(function () {
-      if (!form) return;
-      var playingId = null;
-      if (typeof current !== "undefined" && current && current.link) {
-        var row = current.link.closest("tr");
-        playingId = row ? row.dataset.songId : null;
-      }
+    pageInterval(function () {
+      var playingId = (typeof current !== "undefined" && current) ? String(current.songId) : null;
+      if (playingId && !rowOf(playingId)) playingId = null;   // playing song belongs to another playlist
       if (playingId && playingId !== lastPlayingId) {
         lastPlayingId = playingId;
-        if (form.querySelector("textarea").value === "") setTarget(playingId);
+        var ta = form && form.querySelector("textarea");
+        if (!ta || ta.value === "") setTarget(playingId);
       }
       refreshAttach();
     }, 500);
 
-    // Start on the first song, or the one named in the URL after posting.
-    if (form) {
-      var first = document.querySelector("tbody tr[data-song-id]");
-      var m = location.hash.match(/^#comments-song-(\d+)$/);
-      if (m && rowOf(m[1])) {
-        setTarget(m[1]);
-        document.getElementById("comments-section").scrollIntoView({ block: "center" });
-      } else if (first) {
-        setTarget(first.dataset.songId);
-      }
+    // Start empty. Only open a song if the URL names one.
+    filterSongComments();
+    document.querySelectorAll("#comments-playlist .cm-list").forEach(function (l) { l.scrollTop = l.scrollHeight; });
+    var m = location.hash.match(/^#comments-song-(\d+)$/);
+    if (m && rowOf(m[1])) {
+      setTarget(m[1]);
+      document.getElementById("comments-section").scrollIntoView({ block: "center" });
     }
   })();
 </script>
@@ -806,7 +508,7 @@
       var sg = document.querySelector("#comments-songs .cm-list");
       if (pl) fmtCount("#comments-playlist .cm-heading", "Playlist comments", pl.querySelectorAll(".cm").length);
       if (sg) {
-        fmtCount("#comments-songs .cm-heading", "Song comments", sg.querySelectorAll(".cm").length);
+        if (window.filterSongComments) window.filterSongComments();
         document.querySelectorAll(".cmt-btn").forEach(function (btn) {
           var id = btn.dataset.openComments.replace("song-", "");
           btn.querySelector("span").textContent =
@@ -892,7 +594,7 @@
     }
 
     // Enter posts, Shift+Enter makes a new line.
-    document.addEventListener("keydown", function (e) {
+    pageDoc("keydown", function (e) {
       if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
       if (!e.target.matches(".cm-form textarea")) return;
       e.preventDefault();
@@ -900,7 +602,7 @@
     });
 
     // Post / delete in the background so the page (and the music) never reloads.
-    document.addEventListener("submit", function (e) {
+    pageDoc("submit", function (e) {
       var form = e.target;
       var isPost = form.classList.contains("cm-form");
       var isDelete = form.classList.contains("cm-del");
