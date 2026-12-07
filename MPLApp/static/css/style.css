@@ -326,6 +326,12 @@ h2 { font-size: 1.25rem; }
 .songs td.num { color: var(--muted); width: 2.5rem; }
 .songs .song-title { font-weight: 600; }
 .songs td.actions { text-align: right; }
+/* Long song titles end in "…" (full title on hover) so the buttons stay on one line.
+   max-width: 0 lets the cell shrink to the space that's left instead of pushing the row wider. */
+.songs td.song-title { width: 40%; max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.songs td.artist-cell { width: 25%; }
+.songs td.listen-cell { white-space: nowrap; }
+.songs td.actions .btn-row { flex-wrap: nowrap; }
 
 .rate-box {
   background: var(--surface);
@@ -413,6 +419,31 @@ h2 { font-size: 1.25rem; }
 .scroll-btn:hover { background: var(--accent); }
 .scroll-btn.prev { right: auto; left: 0; }
 .scroll-btn[hidden] { display: none; }
+
+/* "Recent playlists": a row showing 4 cards at a time (fewer on small screens); ◀ ▶ page through. */
+.card-carousel {
+  --per-view: 4;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - (var(--per-view) - 1) * 1.25rem) / var(--per-view));
+  gap: 1.25rem;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+}
+.card-carousel::-webkit-scrollbar { display: none; }
+.card-carousel > * { scroll-snap-align: start; }
+.carousel-wrap .scroll-btn { z-index: 2; box-shadow: 0 2px 10px rgba(0,0,0,.4); }
+.carousel-wrap .scroll-btn.prev { left: -14px; }
+.carousel-wrap .scroll-btn.next { right: -14px; }
+@media (max-width: 1000px) { .card-carousel { --per-view: 3; } }
+@media (max-width: 760px)  { .card-carousel { --per-view: 2; } }
+@media (max-width: 480px)  {
+  .card-carousel { --per-view: 1; }
+  .carousel-wrap .scroll-btn.prev { left: 4px; }
+  .carousel-wrap .scroll-btn.next { right: 4px; }
+}
 
 .tile {
   position: relative;
@@ -942,6 +973,20 @@ body.has-player { padding-bottom: 4.5rem; }
 }
 #spotify-wrap.active { visibility: visible; }
 #spotify-wrap iframe { display: block; width: 100%; border: 0; }
+/* Handle for dragging the Spotify card out of the way */
+#spotify-handle {
+  display: flex; align-items: center; justify-content: center; gap: .4rem;
+  height: 22px;
+  background: rgba(20, 20, 28, .92);
+  color: var(--muted);
+  font-size: .72rem; font-weight: 600; letter-spacing: .02em;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+#spotify-handle:hover, #spotify-handle:focus-visible { color: #fff; background: var(--surface-2); outline: none; }
+#spotify-wrap.dragging #spotify-handle { cursor: grabbing; }
+#spotify-wrap.dragging iframe { pointer-events: none; }
 
 /* Volume controls are greyed out while a Spotify song plays. */
 #np-mute:disabled, #np-volume:disabled { opacity: .35; cursor: not-allowed; }

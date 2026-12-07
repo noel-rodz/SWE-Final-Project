@@ -80,6 +80,29 @@ class ProfileTests(TestCase):
         self.assertEqual(self.user.email, "new@example.com")
         self.assertEqual(self.user.profile.now_playing_title, "Can't Catch Me Now")
 
+    def test_email_hidden_unless_user_chooses_to_show_it(self):
+        own = reverse("profile")
+        public = reverse("user_profile", args=["iris"])
+        self.client.login(username="iris", password="pass-12345!")
+        self.assertNotContains(self.client.get(own), "iris@example.com")
+        self.client.logout()
+        self.assertNotContains(self.client.get(public), "iris@example.com")
+
+        self.client.login(username="iris", password="pass-12345!")
+        self.client.post(reverse("profile_edit"), {
+            "username": "iris", "email": "iris@example.com", "show_email": "on",
+        })
+        self.assertTrue(Profile.objects.get(user=self.user).show_email)
+        self.assertContains(self.client.get(own), "iris@example.com")
+        self.client.logout()
+        self.assertContains(self.client.get(public), "iris@example.com")
+
+    def test_edit_page_has_show_email_option(self):
+        self.client.login(username="iris", password="pass-12345!")
+        response = self.client.get(reverse("profile_edit"))
+        self.assertContains(response, "Show my email on my profile")
+        self.assertContains(response, 'name="show_email"')
+
     def test_public_profile_shows_liked_and_hides_private(self):
         liked = Playlist.objects.create(owner=self.other, title="Musicals")
         Rating.objects.create(playlist=liked, user=self.user, stars=5)

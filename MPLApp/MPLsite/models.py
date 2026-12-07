@@ -177,6 +177,14 @@ class Playlist(models.Model):
         return self.is_public or self.owner == user
 
 
+def split_artists(text):
+    """'Los Ángeles Azules, Natalia Lafourcade' -> ['Los Ángeles Azules', 'Natalia Lafourcade'].
+
+    A song can list several artists separated by commas; each one gets its own link and
+    artist page. Extra spaces are tidied and empty pieces dropped."""
+    return [" ".join(part.split()) for part in (text or "").split(",") if part.strip()]
+
+
 class Song(models.Model):
     playlist = models.ForeignKey(Playlist, on_delete=models.CASCADE, related_name="songs")
     title = models.CharField(max_length=100)
@@ -189,6 +197,11 @@ class Song(models.Model):
         ordering = ["position", "id"]
 
 
+
+    @property
+    def artist_names(self):
+        """Each artist of the song, from the comma-separated `artist` field."""
+        return split_artists(self.artist)
 
     @cached_property
     def _youtube(self):

@@ -11,7 +11,11 @@
 <body>
   <!-- Persistent player: outside the frame, so it is never touched -->
   <div id="player-wrap"><div id="player"></div></div>
-  <div id="spotify-wrap"><div id="spotify-embed"></div></div>
+  <div id="spotify-wrap">
+    <div id="spotify-handle" role="button" tabindex="0" aria-label="Move the Spotify player (drag, or use the arrow keys)"
+         title="Drag to move · double-click to put it back">⠿ <span>Drag to move</span></div>
+    <div id="spotify-embed"></div>
+  </div>
 
   <div id="now-playing" hidden>
     <button type="button" id="np-prev" class="np-skip" aria-label="Previous song" title="Previous song (or restart this one)">⏮</button>
@@ -79,6 +83,53 @@
         cleanups = [];
       });
     })();
+
+    // Keep the tab title in step with whatever page the frame just loaded.
+    document.addEventListener("turbo:before-fetch-response", function (e) {
+      var r = e.detail && e.detail.fetchResponse;
+      if (!e.target || e.target.id !== "page" || !r || !r.responseHTML) return;
+      r.responseHTML.then(function (html) {
+        var title = new DOMParser().parseFromString(html, "text/html").title;
+        if (title) document.title = title;
+      });
+    });
+
+    // Back / Forward buttons. On its own, Turbo answers these by swapping in a saved copy of the
+    // WHOLE page, player included, and the copied players are dead (music stops until a reload).
+    // Instead, reload just the page frame for that address, the same way clicking a link does,
+    // so the real player above it keeps going. This listener is added before Turbo's (Turbo loads
+    // as a module, after this script), so it gets the event first.
+    window.addEventListener("popstate", function (event) {
+      var turbo = event.state && event.state.turbo;
+      var frame = document.getElementById("page");
+      if (!turbo || !frame || !window.Turbo) return;   // e.g. a #section link: leave it to the browser
+      event.stopImmediatePropagation();         // don't let Turbo replace the whole page
+
+      // Keep Turbo's idea of "where we are" in step with the browser.
+      var history = window.Turbo && Turbo.session && Turbo.session.history;
+      var savedScroll = null;
+      if (history) {
+        var data = history.getRestorationDataForIdentifier
+          ? history.getRestorationDataForIdentifier(turbo.restorationIdentifier) : null;
+        savedScroll = data && data.scrollPosition;
+        history.location = new URL(location.href);
+        history.restorationIdentifier = turbo.restorationIdentifier;
+        if (turbo.restorationIndex != null) history.currentIndex = turbo.restorationIndex;
+      }
+
+      // Load the page into the frame. "replace" updates the history entry we're already on
+      // instead of adding a new one, so Back/Forward keep stepping through history normally.
+      function done(ok) {
+        frame.removeEventListener("turbo:frame-load", onLoad);
+        frame.removeEventListener("turbo:fetch-request-error", onFail);
+        if (ok) window.scrollTo(savedScroll ? savedScroll.x : 0, savedScroll ? savedScroll.y : 0);
+      }
+      function onLoad() { done(true); }
+      function onFail() { done(false); }
+      frame.addEventListener("turbo:frame-load", onLoad);
+      frame.addEventListener("turbo:fetch-request-error", onFail);
+      Turbo.visit(location.href, { frame: "page", action: "replace" });
+    });
   </script>
 
   <script src="https://www.youtube.com/iframe_api" data-turbo-eval="false"></script>
@@ -106,6 +157,77 @@
     var notice = document.getElementById("embed-notice");
     var noticeText = document.getElementById("embed-notice-text");
     var noticeTimer = null;
+
+    // ---------- Moving the Spotify card ----------
+    // The card has to stay on screen for Spotify to play, so instead of hiding it you can drag it
+    // anywhere by its handle. The spot is remembered (localStorage) across pages and visits.
+    (function () {
+      var handle = document.getElementById("spotify-handle");
+      var start = null;
+
+      function keepOnScreen(x, y) {
+        var w = spWrap.offsetWidth, h = spWrap.offsetHeight;
+        return [
+          Math.min(Math.max(8, x), window.innerWidth - w - 8),
+          Math.min(Math.max(8, y), window.innerHeight - h - 8)
+        ];
+      }
+      function moveTo(x, y, save) {
+        var p = keepOnScreen(x, y);
+        spWrap.style.left = p[0] + "px";
+        spWrap.style.top = p[1] + "px";
+        spWrap.style.right = "auto";
+        spWrap.style.bottom = "auto";
+        if (save) { try { localStorage.setItem("mpl-sp-pos", JSON.stringify(p)); } catch (err) {} }
+      }
+      function resetPosition() {
+        spWrap.style.left = spWrap.style.top = spWrap.style.right = spWrap.style.bottom = "";
+        try { localStorage.removeItem("mpl-sp-pos"); } catch (err) {}
+      }
+
+      try {
+        var saved = JSON.parse(localStorage.getItem("mpl-sp-pos"));
+        if (saved) moveTo(saved[0], saved[1], false);
+      } catch (err) {}
+
+      handle.addEventListener("pointerdown", function (e) {
+        var r = spWrap.getBoundingClientRect();
+        start = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+        handle.setPointerCapture(e.pointerId);
+        spWrap.classList.add("dragging");   // stops the Spotify frame from swallowing the mouse
+        e.preventDefault();
+      });
+      handle.addEventListener("pointermove", function (e) {
+        if (start) moveTo(e.clientX - start.dx, e.clientY - start.dy, false);
+      });
+      function endDrag() {
+        if (!start) return;
+        start = null;
+        spWrap.classList.remove("dragging");
+        var r = spWrap.getBoundingClientRect();
+        moveTo(r.left, r.top, true);
+      }
+      handle.addEventListener("pointerup", endDrag);
+      handle.addEventListener("pointercancel", endDrag);
+      handle.addEventListener("dblclick", resetPosition);
+
+      // Keyboard: arrow keys move it (Shift = bigger steps), Home puts it back.
+      handle.addEventListener("keydown", function (e) {
+        var step = e.shiftKey ? 60 : 20, r = spWrap.getBoundingClientRect();
+        var moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+        if (e.key === "Home") { resetPosition(); e.preventDefault(); return; }
+        if (!moves[e.key]) return;
+        moveTo(r.left + moves[e.key][0], r.top + moves[e.key][1], true);
+        e.preventDefault();
+      });
+
+      // If the window gets smaller, pull the card back on screen.
+      window.addEventListener("resize", function () {
+        if (!spWrap.style.left) return;
+        var r = spWrap.getBoundingClientRect();
+        moveTo(r.left, r.top, false);
+      });
+    })();
 
     // A .play-link is either inside a playlist table row (<tr data-song-id>) or stands alone
     // (search results, profile "currently listening") and carries data-play-key, data-song-title

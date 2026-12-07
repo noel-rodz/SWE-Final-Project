@@ -132,5 +132,5 @@ A simple page where logged-in users can view and update their account informatio
 | 1 | Repository, environment, README, requirements, roles setup |
 
 ## Team
-- Noel Rodriguez
-- Iris Galicia
+- Noel Rodriguez - noel-rodz
+- Iris Galicia - blia07

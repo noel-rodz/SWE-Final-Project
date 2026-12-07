@@ -26,6 +26,11 @@ class Profile(models.Model):
         "Currently listening (link)", blank=True,
         help_text="Optional. A YouTube, Spotify or other link so visitors can listen too.",
     )
+    # Off by default: emails stay private unless the user chooses to show theirs.
+    show_email = models.BooleanField(
+        "Show my email on my profile", default=False,
+        help_text="Anyone who visits your profile will be able to see it.",
+    )
 
     def __str__(self):
         return f"Profile of {self.user.username}"

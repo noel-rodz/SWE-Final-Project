@@ -17,8 +17,9 @@
       {% for field in user_form %}
         {% include "partials/field.html" with field=field %}
       {% endfor %}
+      {% include "partials/field.html" with field=profile_form.show_email %}
       {% for field in profile_form %}
-        {% if field.name != "avatar" and field.name != "banner" %}
+        {% if field.name != "avatar" and field.name != "banner" and field.name != "show_email" %}
           {% include "partials/field.html" with field=field %}
         {% endif %}
       {% endfor %}

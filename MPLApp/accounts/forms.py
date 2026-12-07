@@ -42,7 +42,7 @@ class ProfileEditForm(forms.ModelForm):
     class Meta:
         model = Profile
         fields = [
-            "avatar", "banner", "display_name", "bio",
+            "avatar", "banner", "show_email", "display_name", "bio",
             "now_playing_title", "now_playing_artist", "now_playing_url",
         ]
         widgets = {

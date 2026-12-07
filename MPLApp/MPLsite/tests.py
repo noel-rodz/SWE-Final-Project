@@ -509,3 +509,44 @@ class ArtistPageTests(PlaylistTestBase):
     def test_playlist_page_links_to_artist(self):
         response = self.client.get(self.playlist.get_absolute_url())
         self.assertContains(response, f'href="{self.url("Olivia Rodrigo")}"')
+
+
+class MultipleArtistsTests(PlaylistTestBase):
+    """A song can list several artists separated by commas."""
+
+    def setUp(self):
+        super().setUp()
+        Song.objects.create(
+            playlist=self.playlist, title="Nunca Es Suficiente",
+            artist="Los Ángeles Azules,  Natalia Lafourcade",
+        )
+
+    def test_artist_names_are_split_on_commas(self):
+        song = Song.objects.get(title="Nunca Es Suficiente")
+        self.assertEqual(song.artist_names, ["Los Ángeles Azules", "Natalia Lafourcade"])
+        self.assertEqual(Song(artist="Hozier").artist_names, ["Hozier"])
+        self.assertEqual(Song(artist="A, , B,").artist_names, ["A", "B"])
+
+    def test_playlist_page_links_each_artist(self):
+        response = self.client.get(self.playlist.get_absolute_url())
+        for name in ["Los Ángeles Azules", "Natalia Lafourcade"]:
+            self.assertContains(response, f'href="{reverse("artist_detail", args=[name])}"')
+
+    def test_each_artist_page_lists_the_song(self):
+        for name in ["Natalia Lafourcade", "los ángeles azules"]:
+            response = self.client.get(reverse("artist_detail", args=[name]))
+            self.assertContains(response, "Nunca Es Suficiente")
+        # A name that only appears inside another artist's name doesn't count.
+        response = self.client.get(reverse("artist_detail", args=["Natalia"]))
+        self.assertNotContains(response, "Nunca Es Suficiente")
+
+    def test_artist_page_uses_the_written_name(self):
+        response = self.client.get(reverse("artist_detail", args=["natalia lafourcade"]))
+        self.assertEqual(response.context["artist"], "Natalia Lafourcade")
+
+    def test_search_groups_song_under_matching_artist(self):
+        groups = self.client.get(reverse("home"), {"q": "natalia"}).context["artist_groups"]
+        self.assertEqual([g["artist"] for g in groups], ["Natalia Lafourcade"])
+        # Matched by title: kept together under both artists.
+        groups = self.client.get(reverse("home"), {"q": "nunca"}).context["artist_groups"]
+        self.assertEqual(groups[0]["names"], ["Los Ángeles Azules", "Natalia Lafourcade"])

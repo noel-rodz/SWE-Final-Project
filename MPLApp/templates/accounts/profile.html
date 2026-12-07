@@ -15,7 +15,7 @@
     <div class="banner-text">
       <div class="name">{{ profile.name }}</div>
       <div class="handle">@{{ profile_user.username }}</div>
-      {% if is_me and profile_user.email %}<div class="handle small">{{ profile_user.email }}</div>{% endif %}
+      {% if profile.show_email and profile_user.email %}<div class="handle small">{{ profile_user.email }}</div>{% endif %}
       {% if profile.bio %}<div class="bio">{{ profile.bio }}</div>{% endif %}
       {% if profile.now_playing_title %}
         {% if profile.now_playing_url %}

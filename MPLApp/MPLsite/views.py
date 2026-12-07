@@ -178,13 +178,19 @@ def _search_songs_by_artist(query):
         .select_related("playlist", "playlist__owner")
         .order_by("artist", "title")[:SONG_RESULTS_LIMIT]
     )
+    # A song with several artists ("A, B") goes under each artist whose name matches the
+    # search. If only the title matched, it stays together under all of its artists.
+    q = query.lower()
     groups = {}
     for song in songs:
-        key = song.artist.strip().lower()
-        group = groups.setdefault(key, {"artist": song.artist.strip(), "songs": []})
-        group["songs"].append(song)
+        names = song.artist_names or [song.artist.strip()]
+        matching = [n for n in names if q in n.lower()]
+        for names_here in ([[n] for n in matching] or [names]):
+            key = ", ".join(names_here).lower()
+            group = groups.setdefault(key, {"artist": ", ".join(names_here), "names": names_here, "songs": []})
+            if song not in group["songs"]:
+                group["songs"].append(song)
 
-    q = query.lower()
     return sorted(
         groups.values(),
         key=lambda g: (q not in g["artist"].lower(), g["artist"].lower()),
@@ -194,20 +200,32 @@ def _search_songs_by_artist(query):
 def artist_detail(request, name):
     """Artist page: big photo and name, their songs, and the playlists they appear in.
 
-    Artists aren't stored as their own objects, so the page gathers every song whose
-    artist matches the name (ignoring case and extra spaces) in playlists you can see.
+    Artists aren't stored as their own objects, so the page gathers every song that lists
+    this artist (ignoring case and extra spaces; a song can list several, separated by
+    commas) in playlists you can see.
     """
     name = " ".join(name.split())
     visible = Q(playlist__is_public=True)
     if request.user.is_authenticated:
         visible |= Q(playlist__owner=request.user)
-    songs = list(
-        Song.objects.filter(visible, artist__iexact=name)
-        .select_related("playlist", "playlist__owner")
-        .order_by("title", "playlist__title")
-    )
     if not name:
         raise Http404("No artist name")
+    wanted = name.lower()
+    candidates = Song.objects.filter(visible)
+    if name.isascii():
+        # Narrow it down in the database first. (SQLite only ignores case for plain
+        # A-Z letters, so names like "Ángeles" are matched in Python below instead.)
+        candidates = candidates.filter(artist__icontains=name)
+    songs = [
+        song for song in candidates
+        .select_related("playlist", "playlist__owner")
+        .order_by("title", "playlist__title")
+        if wanted in (n.lower() for n in song.artist_names)
+    ]
+    # Show the name the way it's written in the songs (e.g. "Hozier", not "hozier").
+    display_name = next(
+        (n for n in (songs[0].artist_names if songs else []) if n.lower() == wanted), name
+    )
 
     # One row per song, listing every playlist it shows up in.
     tracks = {}
@@ -232,7 +250,7 @@ def artist_detail(request, name):
         _attach_add_options([{"songs": [t["song"] for t in tracks]}], request.user)
 
     return render(request, "playlists/artist.html", {
-        "artist": songs[0].artist.strip() if songs else name,
+        "artist": display_name,
         "tracks": tracks,
         "playlists": playlists,
         "song_count": len(tracks),

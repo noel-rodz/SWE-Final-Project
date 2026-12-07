@@ -28,12 +28,12 @@
         {% for group in artist_groups %}
           <article class="artist-group">
             <header class="artist-group-head">
-              {% with photo=group.artist|artist_photo %}
+              {% with photo=group.names.0|artist_photo %}
                 {% if photo %}<img class="circle" src="{% static photo %}" alt="">
-                {% else %}<div class="circle g-other" aria-hidden="true">{{ group.artist|initial }}</div>{% endif %}
+                {% else %}<div class="circle g-other" aria-hidden="true">{{ group.names.0|initial }}</div>{% endif %}
               {% endwith %}
               <div>
-                <h3><a class="artist-link" href="{% url 'artist_detail' group.artist %}">{{ group.artist }}</a></h3>
+                <h3>{% for name in group.names %}<a class="artist-link" href="{% url 'artist_detail' name %}">{{ name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</h3>
                 <span class="muted small">{{ group.songs|length }} song{{ group.songs|length|pluralize }}</span>
               </div>
             </header>
@@ -90,10 +90,15 @@
       <h2>Recent playlists</h2>
     </div>
     {% if playlists %}
-      <div class="card-grid">
-        {% for p in playlists %}
-          {% include "partials/playlist_card.html" with p=p %}
-        {% endfor %}
+      {# Four at a time; ◀ ▶ page through the rest. #}
+      <div class="scroller-wrap carousel-wrap">
+        <div class="card-carousel">
+          {% for p in playlists %}
+            {% include "partials/playlist_card.html" with p=p %}
+          {% endfor %}
+        </div>
+        <button class="scroll-btn prev" type="button" aria-label="Previous playlists" hidden>◀</button>
+        <button class="scroll-btn next" type="button" aria-label="More playlists" hidden>▶</button>
       </div>
     {% else %}
       <div class="empty">
@@ -108,6 +113,23 @@
 
 {% block scripts %}
 <script>
+  // ◀ ▶ on "Recent playlists": move one full page (4 cards) at a time, and each arrow
+  // only shows when there is more to see in that direction.
+  document.querySelectorAll(".carousel-wrap").forEach(function (wrap) {
+    const row = wrap.querySelector(".card-carousel");
+    const prev = wrap.querySelector(".scroll-btn.prev");
+    const next = wrap.querySelector(".scroll-btn.next");
+    const page = () => row.clientWidth + parseFloat(getComputedStyle(row).columnGap || 0);
+    const update = () => {
+      prev.hidden = row.scrollLeft <= 4;
+      next.hidden = row.scrollLeft + row.clientWidth >= row.scrollWidth - 4;
+    };
+    prev.addEventListener("click", () => row.scrollBy({ left: -page() }));
+    next.addEventListener("click", () => row.scrollBy({ left: page() }));
+    row.addEventListener("scroll", update, { passive: true });
+    new ResizeObserver(update).observe(row);   // also runs once right away
+  });
+
   // "+ Add" menus on song search results.
   (function () {
     const menus = document.querySelectorAll(".add-menu");

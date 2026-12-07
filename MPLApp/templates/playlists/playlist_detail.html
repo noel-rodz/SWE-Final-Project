@@ -67,9 +67,9 @@
               </td>
             {% endif %}
             <td class="num">{{ forloop.counter }}</td>
-            <td class="song-title">{{ song.title }}</td>
-                        <td class="muted"><a class="artist-link" href="{% url 'artist_detail' song.artist %}">{{ song.artist }}</a></td>
-            <td>
+            <td class="song-title" title="{{ song.title }}">{{ song.title }}</td>
+            <td class="muted artist-cell">{% for name in song.artist_names %}<a class="artist-link" href="{% url 'artist_detail' name %}">{{ name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+            <td class="listen-cell">
               {% if song.video_id %}
                 <a href="{{ song.url }}" class="play-link" data-turbo="false" data-video-id="{{ song.video_id }}" target="_blank" rel="noopener noreferrer">▶ Play</a>
               {% elif song.yt_playlist_id %}
