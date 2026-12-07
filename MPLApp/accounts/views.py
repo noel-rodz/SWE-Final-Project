@@ -3,14 +3,16 @@ from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import redirect_to_login
 from django.contrib.auth.models import User
-from django.db.models import Avg, Count, Q
+from django.urls import reverse
+from django.views.decorators.http import require_POST
+from django.db.models import Avg, Count
 from django.shortcuts import get_object_or_404, redirect, render
 
 from MPLsite.models import Playlist, Song
 from MPLsite.uploads import delete_replaced_files
 
-from .forms import ProfileEditForm, SignUpForm, UserEditForm
-from .models import Profile
+from .forms import FavoriteArtistForm, ProfileEditForm, SignUpForm, UserEditForm
+from .models import FavoriteArtist, Profile
 
 
 def signup(request):
@@ -57,22 +59,69 @@ def profile(request, username=None):
         .distinct()
     )
 
-    # "Liked" artists = the artists that show up most in this user's own and liked playlists.
-    top_artists = (
-        Song.objects.filter(Q(playlist__in=playlists) | Q(playlist__in=liked))
-        .values("artist")
-        .annotate(count=Count("id"))
-        .order_by("-count", "artist")[:8]
-    )
+    # Liked artists are picked by the user (liking one song doesn't mean liking the artist).
+    favorite_artists = profile_user.favorite_artists.all()
+    editing_artists = is_me and request.GET.get("edit") == "artists"
 
-    return render(request, "accounts/profile.html", {
+    context = {
         "profile_user": profile_user,
         "profile": user_profile,
         "is_me": is_me,
         "playlists": playlists,
         "liked": liked,
-        "top_artists": top_artists,
-    })
+        "favorite_artists": favorite_artists,
+        "editing_artists": editing_artists,
+    }
+    if editing_artists:
+        context["artist_form"] = FavoriteArtistForm(user=request.user)
+        context["artist_suggestions"] = _artist_suggestions(request.user)
+    return render(request, "accounts/profile.html", context)
+
+
+def _artist_suggestions(user):
+    """Artists from the user's own playlists that they haven't added yet, most songs first."""
+    taken = {name.lower() for name in user.favorite_artists.values_list("name", flat=True)}
+    rows = (
+        Song.objects.filter(playlist__owner=user)
+        .values("artist")
+        .annotate(count=Count("id"))
+        .order_by("-count", "artist")
+    )
+    suggestions = []
+    for row in rows:
+        name = " ".join(row["artist"].split())
+        if name and name.lower() not in taken:
+            taken.add(name.lower())
+            suggestions.append(name)
+        if len(suggestions) == 15:
+            break
+    return suggestions
+
+
+def _edit_artists_url():
+    return reverse("profile") + "?edit=artists#liked-artists"
+
+
+@login_required
+@require_POST
+def artist_add(request):
+    form = FavoriteArtistForm(request.POST, user=request.user)
+    if form.is_valid():
+        artist = form.save()
+        messages.success(request, f"Added {artist.name} to your liked artists.")
+    else:
+        for error in form.errors.get("name", []):
+            messages.error(request, error)
+    return redirect(_edit_artists_url())
+
+
+@login_required
+@require_POST
+def artist_remove(request, pk):
+    artist = get_object_or_404(FavoriteArtist, pk=pk, user=request.user)
+    artist.delete()
+    messages.success(request, f"Removed {artist.name} from your liked artists.")
+    return redirect(_edit_artists_url())
 
 
 @login_required

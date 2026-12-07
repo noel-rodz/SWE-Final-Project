@@ -6,7 +6,7 @@ from django.urls import reverse
 from MPLsite.models import Playlist, Rating
 from MPLsite.test_utils import TempMediaMixin, make_image
 
-from .models import Profile
+from .models import FavoriteArtist, Profile
 
 
 class SignUpTests(TestCase):
@@ -60,8 +60,7 @@ class ProfileTests(TestCase):
         self.assertContains(response, "@iris")
 
     def test_artist_photo_shown_when_file_exists(self):
-        playlist = Playlist.objects.create(owner=self.user, title="Folk")
-        playlist.songs.create(title="Cherry Wine", artist="Hozier")
+        FavoriteArtist.objects.create(user=self.user, name="Hozier")
         self.client.login(username="iris", password="pass-12345!")
         response = self.client.get(reverse("profile"))
         self.assertContains(response, "img/artists/hozier.webp")
@@ -89,6 +88,141 @@ class ProfileTests(TestCase):
         response = self.client.get(reverse("user_profile", args=["iris"]))
         self.assertContains(response, "Musicals")
         self.assertNotContains(response, "Hidden One")
+
+
+class FavoriteArtistTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("iris", password="pass-12345!")
+        self.other = User.objects.create_user("noel", password="pass-12345!")
+        self.edit_url = reverse("profile") + "?edit=artists#liked-artists"
+
+    def test_songs_alone_do_not_make_liked_artists(self):
+        playlist = Playlist.objects.create(owner=self.user, title="Mix")
+        playlist.songs.create(title="Two of Us", artist="The Beatles")
+        response = self.client.get(reverse("user_profile", args=["iris"]))
+        self.assertNotContains(response, "the-beatles.png")
+        self.assertContains(response, "No liked artists yet.")
+
+    def test_add_artist(self):
+        self.client.login(username="iris", password="pass-12345!")
+        response = self.client.post(reverse("artist_add"), {"name": "  Juan   Gabriel "})
+        self.assertRedirects(response, self.edit_url, fetch_redirect_response=False)
+        self.assertEqual(list(self.user.favorite_artists.values_list("name", flat=True)), ["Juan Gabriel"])
+        page = self.client.get(reverse("user_profile", args=["iris"]))
+        self.assertContains(page, "Juan Gabriel")
+
+    def test_duplicate_artist_ignores_case(self):
+        FavoriteArtist.objects.create(user=self.user, name="Hozier")
+        self.client.login(username="iris", password="pass-12345!")
+        response = self.client.post(reverse("artist_add"), {"name": "HOZIER"}, follow=True)
+        self.assertContains(response, "already in your liked artists")
+        self.assertEqual(self.user.favorite_artists.count(), 1)
+
+    def test_two_users_can_like_the_same_artist(self):
+        FavoriteArtist.objects.create(user=self.other, name="Hozier")
+        self.client.login(username="iris", password="pass-12345!")
+        self.client.post(reverse("artist_add"), {"name": "Hozier"})
+        self.assertEqual(FavoriteArtist.objects.filter(name="Hozier").count(), 2)
+
+    def test_blank_name_and_limit_rejected(self):
+        self.client.login(username="iris", password="pass-12345!")
+        self.client.post(reverse("artist_add"), {"name": "   "})
+        self.assertEqual(self.user.favorite_artists.count(), 0)
+        for i in range(FavoriteArtist.MAX_PER_USER):
+            FavoriteArtist.objects.create(user=self.user, name=f"Artist {i}")
+        response = self.client.post(reverse("artist_add"), {"name": "One Too Many"}, follow=True)
+        self.assertContains(response, "Remove one first")
+        self.assertEqual(self.user.favorite_artists.count(), FavoriteArtist.MAX_PER_USER)
+
+    def test_remove_artist(self):
+        artist = FavoriteArtist.objects.create(user=self.user, name="Hozier")
+        self.client.login(username="iris", password="pass-12345!")
+        response = self.client.post(reverse("artist_remove", args=[artist.pk]))
+        self.assertRedirects(response, self.edit_url, fetch_redirect_response=False)
+        self.assertFalse(FavoriteArtist.objects.filter(pk=artist.pk).exists())
+
+    def test_cannot_remove_someone_elses_artist(self):
+        artist = FavoriteArtist.objects.create(user=self.other, name="Hozier")
+        self.client.login(username="iris", password="pass-12345!")
+        response = self.client.post(reverse("artist_remove", args=[artist.pk]))
+        self.assertEqual(response.status_code, 404)
+        self.assertTrue(FavoriteArtist.objects.filter(pk=artist.pk).exists())
+
+    def test_changes_need_login_and_post(self):
+        artist = FavoriteArtist.objects.create(user=self.user, name="Hozier")
+        response = self.client.post(reverse("artist_add"), {"name": "Adele"})
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("login"), response.url)
+        self.client.login(username="iris", password="pass-12345!")
+        self.assertEqual(self.client.get(reverse("artist_add")).status_code, 405)
+        self.assertEqual(self.client.get(reverse("artist_remove", args=[artist.pk])).status_code, 405)
+
+    def test_edit_mode_only_for_owner(self):
+        playlist = Playlist.objects.create(owner=self.user, title="Mix")
+        playlist.songs.create(title="Cherry Wine", artist="Hozier")
+        self.client.login(username="iris", password="pass-12345!")
+        mine = self.client.get(self.edit_url)
+        self.assertContains(mine, 'action="' + reverse("artist_add") + '"')
+        self.assertContains(mine, '<option value="Hozier">')  # suggestion from own songs
+        self.client.login(username="noel", password="pass-12345!")
+        theirs = self.client.get(reverse("user_profile", args=["iris"]) + "?edit=artists")
+        self.assertNotContains(theirs, reverse("artist_add"))
+
+
+class NowPlayingLinkTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("iris", password="pass-12345!")
+        self.data = {
+            "username": "iris", "email": "",
+            "now_playing_title": "Two of Us", "now_playing_artist": "The Beatles",
+        }
+
+    def test_visitors_can_click_now_playing_song(self):
+        self.client.login(username="iris", password="pass-12345!")
+        link = "https://www.youtube.com/watch?v=abc123"
+        self.client.post(reverse("profile_edit"), {**self.data, "now_playing_url": link})
+        self.client.logout()
+        response = self.client.get(reverse("user_profile", args=["iris"]))
+        self.assertContains(response, f'href="{link}"')
+        self.assertContains(response, 'rel="noopener noreferrer"')
+        self.assertContains(response, "▶ Listen")
+
+    def test_youtube_and_spotify_links_are_marked_playable(self):
+        profile = Profile.objects.create(user=self.user, now_playing_title="Two of Us")
+        cases = {
+            "https://youtu.be/dQw4w9WgXcQ": 'data-video-id="dQw4w9WgXcQ"',
+            "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC":
+                'data-spotify-uri="spotify:track:4uLU6hMCjMI75M1A2tKUQC"',
+        }
+        for url, attribute in cases.items():
+            profile.now_playing_url = url
+            profile.save()
+            response = self.client.get(reverse("user_profile", args=["iris"]))
+            self.assertContains(response, attribute)
+
+    def test_other_sites_just_open_in_a_new_tab(self):
+        Profile.objects.create(
+            user=self.user, now_playing_title="Two of Us",
+            now_playing_url="https://soundcloud.com/someone/two-of-us",
+        )
+        response = self.client.get(reverse("user_profile", args=["iris"]))
+        self.assertContains(response, 'href="https://soundcloud.com/someone/two-of-us"')
+        self.assertNotContains(response, "data-video-id")
+        self.assertNotContains(response, "data-spotify-uri")
+
+    def test_without_link_song_is_not_clickable(self):
+        Profile.objects.create(user=self.user, now_playing_title="Two of Us")
+        response = self.client.get(reverse("user_profile", args=["iris"]))
+        self.assertContains(response, "Two of Us")
+        self.assertNotContains(response, "▶ Listen")
+
+    def test_javascript_link_rejected(self):
+        self.client.login(username="iris", password="pass-12345!")
+        response = self.client.post(
+            reverse("profile_edit"), {**self.data, "now_playing_url": "javascript:alert(1)"}
+        )
+        self.assertEqual(response.status_code, 200)  # form shown again with an error
+        self.assertFalse(Profile.objects.filter(user=self.user).exclude(now_playing_url="").exists())
 
 
 class ProfileImageTests(TempMediaMixin, TestCase):

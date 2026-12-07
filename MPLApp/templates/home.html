@@ -43,7 +43,11 @@
                   <span class="song-title">{{ song.title }}</span>
                   <span class="muted small">in <a href="{{ song.playlist.get_absolute_url }}">{{ song.playlist.title }}</a> by {{ song.playlist.owner.username }}</span>
                   <div class="song-actions">
-                    {% if song.url %}<a class="play" href="{{ song.url }}" target="_blank" rel="noopener noreferrer">▶ Play</a>{% endif %}
+                    {% if song.url %}<a class="play mpl-play" href="{{ song.url }}" target="_blank" rel="noopener noreferrer"
+                      {% if song.video_id %}data-video-id="{{ song.video_id }}"
+                      {% elif song.yt_playlist_id %}data-playlist-id="{{ song.yt_playlist_id }}"
+                      {% elif song.spotify_uri %}data-spotify-uri="{{ song.spotify_uri }}"{% endif %}
+                      data-song-title="{{ song.title }}" data-np-title="{{ song.title }} — {{ song.artist }}">▶ Play</a>{% endif %}
                     {% include "partials/add_to_playlist.html" with song=song %}
                   </div>
                 </li>

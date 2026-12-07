@@ -367,6 +367,19 @@ class SongSearchTests(PlaylistTestBase):
         )
         self.assertContains(response, "Drivers License")
 
+    def test_search_results_are_marked_playable(self):
+        Song.objects.create(
+            playlist=self.playlist, title="Two of Us", artist="The Beatles",
+            url="https://open.spotify.com/track/0CaBBQsaAiRHhiLmzi7ZRp?si=abc",
+        )
+        Song.objects.create(
+            playlist=self.playlist, title="Let It Be", artist="The Beatles",
+            url="https://www.youtube.com/watch?v=QDYfEBY9NM4",
+        )
+        response = self.search("beatles")
+        self.assertContains(response, 'data-spotify-uri="spotify:track:0CaBBQsaAiRHhiLmzi7ZRp"')
+        self.assertContains(response, 'data-video-id="QDYfEBY9NM4"')
+
     def test_song_title_search_shows_its_artist(self):
         response = self.search("cherry")
         groups = response.context["artist_groups"]

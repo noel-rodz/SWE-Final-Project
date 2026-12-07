@@ -18,13 +18,24 @@
       {% if is_me and profile_user.email %}<div class="handle small">{{ profile_user.email }}</div>{% endif %}
       {% if profile.bio %}<div class="bio">{{ profile.bio }}</div>{% endif %}
       {% if profile.now_playing_title %}
-        <div class="now-playing" title="Currently listening">
+        {% if profile.now_playing_url %}
+          <a class="now-playing listen mpl-play" href="{{ profile.now_playing_url }}" target="_blank" rel="noopener noreferrer"
+             data-song-title="{{ profile.now_playing_title }}" data-idle-label="▶ Listen"
+             data-np-title="{{ profile.now_playing_title }}{% if profile.now_playing_artist %} — {{ profile.now_playing_artist }}{% endif %}"
+             {% if profile.now_playing_video_id %}data-video-id="{{ profile.now_playing_video_id }}"
+             {% elif profile.now_playing_yt_playlist_id %}data-playlist-id="{{ profile.now_playing_yt_playlist_id }}"
+             {% elif profile.now_playing_spotify_uri %}data-spotify-uri="{{ profile.now_playing_spotify_uri }}"{% endif %}
+             title="Listen to {{ profile.now_playing_title }} (opens in a new tab)">
+        {% else %}
+          <div class="now-playing" title="Currently listening">
+        {% endif %}
           <span class="vinyl" aria-hidden="true"></span>
           <div>
             {{ profile.now_playing_title }}
             {% if profile.now_playing_artist %}<small>{{ profile.now_playing_artist }}</small>{% endif %}
           </div>
-        </div>
+          {% if profile.now_playing_url %}<span class="listen-pill" data-listen-label>▶ Listen</span>{% endif %}
+        {% if profile.now_playing_url %}</a>{% else %}</div>{% endif %}
       {% endif %}
     </div>
     {% if is_me %}<a class="btn btn-sm edit" href="{% url 'profile_edit' %}">Edit Profile</a>{% endif %}
@@ -69,25 +80,68 @@
   {% endif %}
 </section>
 
-<section class="section">
-  <h2>Liked Artists</h2>
-  {% if top_artists %}
+<section class="section" id="liked-artists">
+  <div class="section-head">
+    <h2>Liked Artists</h2>
+    {% if editing_artists %}
+      <a class="btn btn-sm" href="{% url 'profile' %}#liked-artists">Done</a>
+    {% elif is_me %}
+      <a href="{% url 'profile' %}?edit=artists#liked-artists">Edit</a>
+    {% endif %}
+  </div>
+
+  {% if editing_artists %}
+    <form class="artist-add" method="post" action="{% url 'artist_add' %}">
+      {% csrf_token %}
+      <label class="visually-hidden" for="{{ artist_form.name.id_for_label }}">Artist name</label>
+      {{ artist_form.name }}
+      <button class="btn btn-sm" type="submit">+ Add artist</button>
+      <datalist id="artist-suggestions">
+        {% for name in artist_suggestions %}<option value="{{ name }}">{% endfor %}
+      </datalist>
+    </form>
+    {% if artist_suggestions %}
+      <p class="muted small">Suggestions from your playlists appear as you type.</p>
+    {% endif %}
+    {% if favorite_artists %}
+      <ul class="artist-edit-list">
+        {% for a in favorite_artists %}
+          <li class="artist">
+            {% with photo=a.name|artist_photo %}
+              {% if photo %}<img class="circle" src="{% static photo %}" alt="" loading="lazy">
+              {% else %}<div class="circle g-other" aria-hidden="true">{{ a.name|initial }}</div>{% endif %}
+            {% endwith %}
+            <span class="artist-name">{{ a.name }}</span>
+            <form method="post" action="{% url 'artist_remove' a.pk %}">
+              {% csrf_token %}
+              <button class="artist-remove" type="submit" aria-label="Remove {{ a.name }}" title="Remove {{ a.name }}">✕</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">No artists yet. Add the ones you love above.</p>
+    {% endif %}
+
+  {% elif favorite_artists %}
     <div class="scroller-wrap">
       <div class="scroller">
-        {% for a in top_artists %}
-          <a class="artist" href="{% url 'home' %}?q={{ a.artist|urlencode }}" style="color:#fff;text-decoration:none">
-            {% with photo=a.artist|artist_photo %}
+        {% for a in favorite_artists %}
+          <a class="artist" href="{% url 'home' %}?q={{ a.name|urlencode }}" style="color:#fff;text-decoration:none">
+            {% with photo=a.name|artist_photo %}
               {% if photo %}<img class="circle" src="{% static photo %}" alt="" loading="lazy">
-              {% else %}<div class="circle g-other" aria-hidden="true">{{ a.artist|initial }}</div>{% endif %}
+              {% else %}<div class="circle g-other" aria-hidden="true">{{ a.name|initial }}</div>{% endif %}
             {% endwith %}
-            <div>{{ a.artist }}<div class="muted small">{{ a.count }} song{{ a.count|pluralize }}</div></div>
+            <div>{{ a.name }}</div>
           </a>
         {% endfor %}
       </div>
       <button class="scroll-btn" type="button" aria-label="Scroll right">▶</button>
     </div>
+  {% elif is_me %}
+    <p class="muted">You haven't added any artists yet. <a href="{% url 'profile' %}?edit=artists#liked-artists">Add your favorites</a>.</p>
   {% else %}
-    <p class="muted">Artists will show up here once songs are added to playlists.</p>
+    <p class="muted">No liked artists yet.</p>
   {% endif %}
 </section>
 {% endblock %}

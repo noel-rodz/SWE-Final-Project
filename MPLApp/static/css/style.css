@@ -479,6 +479,48 @@ img.circle { object-fit: cover; display: block; }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* ---------- Profile: clickable "currently listening" song ---------- */
+a.now-playing.listen {
+  color: inherit; text-decoration: none;
+  width: fit-content;
+  padding: .3rem .7rem .3rem .3rem;
+  margin-left: -.3rem;
+  border-radius: 999px;
+  transition: background .15s;
+}
+a.now-playing.listen:hover,
+a.now-playing.listen:focus-visible { background: rgba(255,255,255,.12); outline: none; }
+.listen-pill {
+  font-size: .72rem; font-weight: 700;
+  background: var(--accent); color: #fff;
+  padding: .15rem .55rem; border-radius: 999px;
+}
+a.now-playing.listen:hover .listen-pill { background: var(--accent-hover); }
+
+/* ---------- Profile: editing liked artists ---------- */
+.artist-add { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .4rem; }
+.artist-add input {
+  flex: 1 1 220px; max-width: 360px;
+  padding: .55rem .75rem; border: 0; border-radius: 8px;
+  background: var(--input); color: #111; font: inherit;
+}
+.artist-edit-list {
+  list-style: none; padding: 0; margin: 1rem 0 0;
+  display: flex; flex-wrap: wrap; gap: .75rem;
+}
+.artist-edit-list .artist {
+  min-width: 0;
+  background: var(--surface); border-radius: 999px;
+  padding: .35rem .5rem .35rem .35rem;
+}
+.artist-edit-list .circle { width: 44px; height: 44px; font-size: 1rem; }
+.artist-edit-list form { margin: 0; }
+.artist-remove {
+  width: 30px; height: 30px; border-radius: 50%; border: 0; cursor: pointer;
+  background: var(--surface-2); color: #fff; font-size: .8rem;
+}
+.artist-remove:hover, .artist-remove:focus-visible { background: var(--danger); outline: none; }
+
 /* ---------- Cover picker (playlist form) ---------- */
 .cover-picker { display: grid; grid-template-columns: repeat(5, 1fr); gap: .6rem; }
 .field .cover-option {
