@@ -550,3 +550,17 @@ class MultipleArtistsTests(PlaylistTestBase):
         # Matched by title: kept together under both artists.
         groups = self.client.get(reverse("home"), {"q": "nunca"}).context["artist_groups"]
         self.assertEqual(groups[0]["names"], ["Los Ángeles Azules", "Natalia Lafourcade"])
+
+
+class AdminPageTests(PlaylistTestBase):
+    """Every model shows up in Django's admin and its list page opens."""
+
+    def test_admin_lists_open(self):
+        admin_user = User.objects.create_superuser("boss", password="pass-12345!")
+        self.client.force_login(admin_user)
+        from accounts.models import FavoriteArtist, Profile
+        from .models import Comment
+        for model in [Playlist, Song, Rating, Comment, Profile, FavoriteArtist]:
+            meta = model._meta
+            response = self.client.get(reverse(f"admin:{meta.app_label}_{meta.model_name}_changelist"))
+            self.assertEqual(response.status_code, 200, meta.model_name)
